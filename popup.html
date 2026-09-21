@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="css/popup.css">
+</head>
+<body>
+  <div class="container">
+    <!-- ヘッダー -->
+    <header class="header">
+      <div class="logo-area">
+        <div class="logo-icon">
+          <img src="icons/icon.svg" alt="logo">
+        </div>
+        <div class="header-text">
+          <h1>条例Webアーカイブひもとき</h1>
+          <span class="version-tag">v1.1</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 一括有効化カード -->
+    <div class="global-card">
+      <div class="global-info">
+        <div class="card-icon-container">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10" />
+          </svg>
+        </div>
+        <div class="card-content">
+          <span class="label">拡張機能の有効化</span>
+        </div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="feature-global" checked>
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <!-- レイアウト調整セクション -->
+    <section class="section-group">
+      <h2 class="section-title">レイアウト調整</h2>
+      <div class="settings-grid">
+        
+        <div class="setting-card" title="漢数字（第一条、千二百など）を算用数字に変換して横書き表示">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 6h16M4 12h16M4 18h10" />
+                <path d="M16 14h2a2 2 0 0 1 2 2v2" />
+                <path d="M16 18h4" />
+                <path d="M16 14v4" />
+              </svg>
+            </div>
+            <span class="label">横書き表記変換</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-horizontal" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="半角カタカナや英数字を法令標準の全角表記に統一">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 6h16M4 12h16M4 18h10" />
+                <path d="M12 18H20M16 14v4" opacity="0.6" />
+              </svg>
+            </div>
+            <span class="label">半角→全角変換</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-halfToFull" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="長大な括弧書き（注記）を薄いグレーで表示し本文の骨格を強調">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 5a9 9 0 0 0 0 14" stroke-width="2.5" stroke-dasharray="1 1.5" opacity="0.6" />
+                <path d="M11 9h3M11 12h4M11 15h3" stroke-width="2" />
+                <path d="M16 5a9 9 0 0 1 0 14" stroke-width="2.5" stroke-dasharray="1 1.5" opacity="0.6" />
+              </svg>
+            </div>
+            <span class="label">括弧の薄字化</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-dim" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="並列（並びに/及び）と選択（又は/若しくは）の重要接続詞を色分け">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="18" cy="6" r="3" />
+                <circle cx="6" cy="12" r="3" />
+                <circle cx="18" cy="18" r="3" />
+                <line x1="8.7" y1="10.7" x2="15.3" y2="7.3" />
+                <line x1="8.7" y1="13.3" x2="15.3" y2="16.7" />
+              </svg>
+            </div>
+            <span class="label">接続詞の色分け</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-conjunction" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+        
+      </div>
+    </section>
+
+    <!-- 実務支援ツールセクション -->
+    <section class="section-group">
+      <h2 class="section-title">実務支援ツール</h2>
+      <div class="settings-grid">
+        
+        <div class="setting-card" title="条例内の条文参照リンクにホバーするとその場で本文プレビュー表示">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="12" rx="2" />
+                <path d="M7 15v4l4-4" />
+                <path d="M7 7h10M7 11h6" opacity="0.6" />
+              </svg>
+            </div>
+            <span class="label">参照条文ポップ</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-popup" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="条例内で定義された用語に下線を引き、ホバー時に定義条文を表示">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                <path d="M9 6h6M9 10h5" opacity="0.6" />
+              </svg>
+            </div>
+            <span class="label">定義語ホバー辞書</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-definition" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="条例本文中の国の法律（地方自治法等）にホバーしてe-Gov法令条文をプレビュー">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="3" y1="21" x2="21" y2="21"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+                <polyline points="12 3 2 10 22 10"></polyline>
+                <line x1="6" y1="10" x2="6" y2="21"></line>
+                <line x1="10" y1="10" x2="10" y2="21"></line>
+                <line x1="14" y1="10" x2="14" y2="21"></line>
+                <line x1="18" y1="10" x2="18" y2="21"></line>
+              </svg>
+            </div>
+            <span class="label">国の引用法令</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-externalLaw" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="本文中の同一自治体の他条例・規則への言及をリンク化＆条文プレビュー">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+            </div>
+            <span class="label">自治体の別例規</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-relatedReiki" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="ヘッダーの入力窓から指定の条番号へ一瞬でスムーズスクロール移動">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <path d="M21 21l-4.3-4.3" />
+                <path d="M8 11h6M11 8l3 3-3 3" />
+              </svg>
+            </div>
+            <span class="label">条文ジャンプ</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-jump" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="左サイドバーに条例の章・条目次を常時表示し現在地を自動追従">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12h4" stroke-width="3" />
+                <path d="M3 6h2M3 18h2" opacity="0.5" />
+                <path d="M10 6h11" opacity="0.5" />
+                <path d="M10 12h11" stroke-width="2.5" />
+                <path d="M10 18h11" opacity="0.5" />
+              </svg>
+            </div>
+            <span class="label">スマート目次</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-toc" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card" title="号や列記のインデント（字下げ）を法令の原則通り美しく整列">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="21" y1="6" x2="3" y2="6"></line>
+                <line x1="21" y1="12" x2="9" y2="12" opacity="0.7"></line>
+                <line x1="21" y1="18" x2="9" y2="18" opacity="0.7"></line>
+              </svg>
+            </div>
+            <span class="label">正しい字下げ</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-indentCorrection" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card setting-card--full" title="ヘッダーや操作パネルを隠し、条例本文のみをすっきり印刷">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                <path d="M6 18H4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-2"></path>
+                <rect x="6" y="14" width="12" height="8"></rect>
+              </svg>
+            </div>
+            <span class="label">印刷用クリーンレイアウト</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-printLayout">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card setting-card--full" title="条例Webアーカイブ標準の検索語ハイライト表示を調整">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                <line x1="8" y1="11" x2="14" y2="11" opacity="0.6" />
+              </svg>
+            </div>
+            <span class="label">検索語ハイライト</span>
+          </div>
+          <select id="feature-highlightControl" class="styled-select">
+            <option value="normal">標準（黄色）</option>
+            <option value="subtle" selected>目立たなくする</option>
+            <option value="none">完全に消す</option>
+          </select>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 読書環境セクション -->
+    <section class="section-group">
+      <h2 class="section-title">読書環境</h2>
+      <div class="settings-grid">
+        <div class="setting-card setting-card--full" title="条例本文のフォントサイズを調整">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 7 4 4 20 4 20 7" />
+                <line x1="9" y1="20" x2="15" y2="20" />
+                <line x1="12" y1="4" x2="12" y2="20" />
+              </svg>
+            </div>
+            <span class="label">文字サイズ</span>
+          </div>
+          <select id="feature-fontSize" class="styled-select">
+            <option value="default">標準 (100%)</option>
+            <option value="medium">やや大きめ (115%)</option>
+            <option value="large">特大 (130%)</option>
+          </select>
+        </div>
+
+        <div class="setting-card setting-card--full" title="条例本文の行間を調整">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="21" y1="6" x2="3" y2="6" />
+                <line x1="21" y1="12" x2="3" y2="12" />
+                <line x1="21" y1="18" x2="3" y2="18" />
+              </svg>
+            </div>
+            <span class="label">行間</span>
+          </div>
+          <select id="feature-lineHeight" class="styled-select">
+            <option value="default">標準 (1.6)</option>
+            <option value="relaxed">ゆったり (1.8)</option>
+            <option value="loose">広め (2.0)</option>
+          </select>
+        </div>
+
+        <div class="setting-card setting-card--full" title="条例本文のフォント種類を調整（OS搭載フォント使用）">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="16" y1="13" x2="8" y2="13" />
+                <line x1="16" y1="17" x2="8" y2="17" />
+              </svg>
+            </div>
+            <span class="label">フォント種類</span>
+          </div>
+          <select id="feature-fontFamily" class="styled-select">
+            <option value="default">サイト標準</option>
+            <option value="ud-gothic">UD等幅ゴシック</option>
+            <option value="gothic">等幅ゴシック</option>
+            <option value="mincho">等幅明朝体</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- オプションページへの遷移ボタン -->
+    <button id="open-options" class="options-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+      <span>詳細設定・機能の説明を開く</span>
+    </button>
+  </div>
+  <script src="js/popup.js"></script>
+</body>
+</html>

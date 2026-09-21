@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 560" width="1400" height="560">
+  <defs>
+    <pattern id="bgdots" width="40" height="40" patternUnits="userSpaceOnUse">
+      <circle cx="20" cy="20" r="1.8" fill="#ffffff" fill-opacity="0.07" />
+    </pattern>
+  </defs>
+
+  <!-- 条例Webアーカイブ公式ティールネイビー (#195872) -->
+  <rect width="1400" height="560" fill="#195872" />
+  <rect width="1400" height="560" fill="url(#bgdots)" />
+
+  <!-- 左側：印影アイコン（中心 y=280, x=200） -->
+  <g transform="translate(200, 280)">
+    <g transform="rotate(-5)">
+      <circle cx="0" cy="0" r="140" fill="none" stroke="#ffffff" stroke-width="11" />
+      <text
+        x="0"
+        y="6"
+        fill="#ffffff"
+        font-family="Shippori Mincho B1 OTF, 'Hiragino Mincho ProN', 'Yu Mincho', serif"
+        font-weight="600"
+        font-size="170"
+        text-anchor="middle"
+        dominant-baseline="central"
+      >条</text>
+    </g>
+  </g>
+
+  <!-- 右側テキスト（ひもときシリーズ共通レイアウト：3行ストーリー構成） -->
+  <g transform="translate(420, 160)">
+    <!-- メインタイトル -->
+    <text x="0" y="0" fill="#ffffff" font-family="'IBM Plex Sans JP', 'Hiragino Sans', 'BIZ UDPGothic', sans-serif" font-weight="700" font-size="56" letter-spacing="0.5">条例Webアーカイブひもとき</text>
+
+    <!-- サブ見出し -->
+    <text x="0" y="58" font-family="'BIZ UDPGothic', 'Hiragino Sans', sans-serif" font-size="26" letter-spacing="2">
+      <tspan fill="#f0c05a" font-weight="700">例規検索・読み解き支援</tspan>
+      <tspan dx="10" fill="#ffffff" font-weight="600">Chrome拡張機能</tspan>
+    </text>
+
+    <!-- シャンパンゴールド水平線 -->
+    <line x1="0" y1="84" x2="900" y2="84" stroke="#f0c05a" stroke-opacity="0.85" stroke-width="3.5" />
+
+    <!-- メイン2行コピー -->
+    <text x="0" y="150" font-family="'BIZ UDPGothic', 'Hiragino Sans', sans-serif" font-weight="600" font-size="35" fill="#ffffff" letter-spacing="2">括弧を薄く、定義語を引き</text>
+    <text x="0" y="214" font-family="'BIZ UDPGothic', 'Hiragino Sans', sans-serif" font-weight="600" font-size="35" fill="#ffffff" letter-spacing="2">参照・引用条文を、その場に</text>
+
+    <!-- 補足リード文 -->
+    <text x="0" y="278" font-family="'BIZ UDPGothic', 'Hiragino Sans', sans-serif" font-weight="400" font-size="21" fill="#c8e8f2" letter-spacing="1.5">画面はそのままで、条文の迷子をなくし、読み解くリズムを止めない。</text>
+  </g>
+</svg>

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="条例Webアーカイブひもとき">
+  <!--
+    条例Webアーカイブひもとき アイコン原本（マスターベクターSVG）
+    「ひもとき」シリーズ共通デザインとして「-5度傾けた印影スタイル」を採用し、
+    文字を「条」、背景を条例Webアーカイブデータベースのブランドカラー（#195872）、
+    丸枠および文字を白色（#ffffff）に設定。
+    
+    ブラウザタブ（16x16）やツールバーでの視認性を最大化するため、
+    白丸枠および「条」の文字を限界まで拡大（文字290px、白丸r=226）。
+  -->
+  <g transform="rotate(-5 256 256)">
+    <circle cx="256" cy="256" r="248" fill="#195872" />
+    <circle cx="256" cy="256" r="226" fill="none" stroke="#ffffff" stroke-width="26" />
+    <text
+      x="256"
+      y="266"
+      fill="#ffffff"
+      font-family="Hiragino Mincho ProN, Yu Mincho, YuMincho, Shippori Mincho, serif"
+      font-weight="700"
+      font-size="290"
+      text-anchor="middle"
+      dominant-baseline="central"
+    >条</text>
+  </g>
+</svg>
+

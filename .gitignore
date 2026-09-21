@@ -1,0 +1,25 @@
+# 追跡しない開発用リソース
+node_modules/
+*.zip
+.DS_Store
+
+# assets/ と scripts/ は作業用ファイルが多いため、
+# npm scripts（generate-icons / generate-promo）が使うものだけを追跡する。
+assets/*
+!assets/promo_small.svg
+!assets/promo_marquee.svg
+scripts/*
+!scripts/generate_icons.js
+!scripts/generate_promo.js
+
+# tests/ 配下は npm test で実行するテストスクリプトのみを追跡する。
+# 一時的な検証用のダンプデータやアーカイブ（tests/archive）を置いても追跡されない。
+tests/*
+!tests/smoke_content_scripts.js
+!tests/test_extension_integrity.js
+!tests/test_conversions.js
+
+# 手元専用の開発メモ・エージェント向け設定（公開リポジトリには含めない）
+.agents/
+CLAUDE.md
+.claudeignore

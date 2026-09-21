@@ -1,0 +1,1287 @@
+/**
+ * utils.js
+ * 
+ * 共通設定、非同期タスク制御、DOMユーティリティ、漢数字変換などの
+ * 汎用ヘルパー関数および共有状態を管理するモジュール。
+ */
+
+window.egovExt = window.egovExt || {};
+
+(function(ext) {
+  /**
+   * グローバルな設定状態を保持するオブジェクト。デフォルト値はすべて true（オン）。
+   * @type {Object<string, boolean>}
+   */
+  ext.settings = {
+    global: true,
+    popup: true,
+    definition: true,
+    dim: true,
+    conjunction: true,
+    horizontal: true,
+    halfToFull: true,
+    highlightControl: 'subtle',
+    printLayout: false,
+    indentCorrection: true,
+    definitionColor: '#6a4b8c',
+    jump: true,
+    toc: true,
+    externalLaw: true,
+    relatedReiki: true,
+    fontSize: 'default',
+    lineHeight: 'default',
+    fontFamily: 'default'
+  };
+
+  /**
+   * 16進数カラーコード（#RRGGBB または #RGB）を rgba(r, g, b, alpha) 文字列に変換するヘルパー関数
+   * @param {string} hex - 16進数カラー文字列
+   * @param {number} alpha - 不透明度（0〜1）
+   * @returns {string} rgba文字列
+   */
+  ext.hexToRgba = function(hex, alpha) {
+    if (!hex || typeof hex !== 'string') return `rgba(106, 75, 140, ${alpha})`;
+    let c = hex.replace('#', '');
+    if (c.length === 3) {
+      c = c.split('').map(x => x + x).join('');
+    }
+    const r = parseInt(c.substring(0, 2), 16) || 0;
+    const g = parseInt(c.substring(2, 4), 16) || 0;
+    const b = parseInt(c.substring(4, 6), 16) || 0;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  };
+
+  /**
+   * 定義語ハイライト用のCSS変数をルート要素（:root）に適用する関数
+   * @param {string} [color] - 適用するカラーコード
+   */
+  ext.applyDefinitionColor = function(color) {
+    const safeColor = color || (ext.settings && ext.settings.definitionColor) || '#6a4b8c';
+    const root = document.documentElement;
+    if (root && root.style) {
+      root.style.setProperty('--egov-def-color', safeColor);
+      root.style.setProperty('--egov-def-bg', 'transparent');
+      root.style.setProperty('--egov-def-bg-hover', 'transparent');
+    }
+  };
+
+  /**
+   * 読書環境カスタマイズ（フォント・文字サイズ・行間）用のCSS変数をルート要素（:root）に適用する関数
+   * @param {Object} [options] - 設定オブジェクト
+   */
+  ext.applyReadingEnv = function(options) {
+    const opts = options || ext.settings || {};
+    const root = document.documentElement;
+    if (!root || !root.style) return;
+
+    // 1. フォントファミリー（外部通信ゼロ、OSローカル等幅フォントスタック）
+    const fontMap = {
+      'ud-gothic': '"BIZ UDGothic", "Hiragino Kaku Gothic ProN", "Meiryo", "MS Gothic", monospace',
+      'ud': '"BIZ UDGothic", "Hiragino Kaku Gothic ProN", "Meiryo", "MS Gothic", monospace',
+      'gothic': '"Hiragino Kaku Gothic ProN", "MS Gothic", "Osaka-Mono", monospace',
+      'mincho': '"BIZ UDMincho", "Hiragino Mincho ProN", "MS Mincho", "Yu Mincho", serif, monospace'
+    };
+    if (opts.fontFamily && fontMap[opts.fontFamily]) {
+      root.style.setProperty('--egov-font-family', fontMap[opts.fontFamily]);
+    } else {
+      root.style.removeProperty('--egov-font-family');
+    }
+
+    // 2. 文字サイズ
+    const sizeMap = {
+      'medium': '1.15em',
+      'large': '1.3em',
+      'xlarge': '1.3em'
+    };
+    if (opts.fontSize && sizeMap[opts.fontSize]) {
+      root.style.setProperty('--egov-font-size', sizeMap[opts.fontSize]);
+    } else {
+      root.style.removeProperty('--egov-font-size');
+    }
+
+    // 3. 行間
+    const lineMap = {
+      'relaxed': '1.85',
+      'loose': '2.1'
+    };
+    if (opts.lineHeight && lineMap[opts.lineHeight]) {
+      root.style.setProperty('--egov-line-height', lineMap[opts.lineHeight]);
+    } else {
+      root.style.removeProperty('--egov-line-height');
+    }
+  };
+
+  /**
+   * 非同期実行タスクの追跡管理オブジェクト（多重起動防止およびキャンセル排他制御用）
+   * @type {Object<string, Object|null>}
+   */
+  ext.activeTasks = {
+    horizontal: null,
+    horizontal_leaf: null,
+    dim: null,
+    definitionExtract: null,
+    definitionHighlight: null,
+    halfToFull: null,
+    half_to_full_leaf: null,
+    conjunction: null,
+    indent: null,
+    externalLaw: null
+  };
+
+  /**
+   * 定義語キャッシュマップ
+   * @type {Map<string, Object>}
+   */
+  ext.definitionMap = new Map();
+
+  /**
+   * 変更が加えられたDOM要素のセット
+   * @type {Set<HTMLElement>}
+   */
+  ext.modifiedElements = ext.modifiedElements || new Set();
+
+  /**
+   * 対象要素の元のHTMLを保存する関数
+   * @param {HTMLElement} element
+   */
+  ext.saveOriginalHTML = function(element) {
+    if (!element) return;
+
+    // 目次（サイドバー）の要素はイベントリスナ破壊防止のため、innerHTMLによる保存・復元の対象外とする
+    if (element.closest && element.closest('.sidebar, #sidebar, .toc')) {
+      return;
+    }
+
+    // ホバーポップアップ内のDOMは本文のクローンであり、次のホバーで丸ごと捨てられる。
+    // 復元する必要がないうえ、modifiedElements は Set なので登録するとホバーの度に
+    // 参照が積み上がって解放されなくなるため、退避対象から除外する。
+    if (element.closest && element.closest('.egov-ext-popup')) {
+      return;
+    }
+
+    // 親子要素の二重管理・復元競合を防ぐため、標準的な行コンテナ（最外ブロック）を特定して退避する
+    // 条例Webアーカイブでは div[id^="l"]（パターンA）や div[id^="h:hL"]、div[id^="h:"]（パターンB）が行コンテナとなる
+    const targetSelector = 'div[id^="l"], div[id^="h:hL"], div[id^="h:"]';
+
+    const target = element.closest ? element.closest(targetSelector) : null;
+    const actualElement = target || element;
+
+    if (actualElement._egov_originalHTML === undefined) {
+      actualElement._egov_originalHTML = actualElement.innerHTML;
+      ext.modifiedElements.add(actualElement);
+    }
+  };
+
+  /**
+   * 保存されたすべての要素のHTMLを元に戻す関数
+   */
+  ext.restoreAllOriginalHTML = function() {
+    if (ext.modifiedElements) {
+      ext.modifiedElements.forEach(element => {
+        if (element.isConnected && element._egov_originalHTML !== undefined) {
+          if (element.innerHTML !== element._egov_originalHTML) {
+            element.innerHTML = element._egov_originalHTML;
+          }
+        }
+        delete element._egov_originalHTML;
+      });
+      ext.modifiedElements.clear();
+    }
+  };
+
+  /**
+   * ページ内に Shadow Root が存在するかどうかのフラグ。
+   *
+   * 現行の条例DB（jorei.slis.doshisha.ac.jp）は Shadow DOM を使用しないため常に false であり、
+   * deepQuerySelectorAll / deepClosest は通常の querySelectorAll の高速パスのみを通る。
+   * Shadow DOM への再帰探索フォールバックは、対象サイトの実装が将来変わった場合の
+   * 保険として残してある（true にすればそのまま有効化される）。
+   * @type {boolean}
+   */
+  ext.hasShadowRoots = false;
+
+  /**
+   * グローバルなDOM監視用Observer（content.jsで実体化）
+   * @type {MutationObserver|null}
+   */
+  ext.globalDOMObserver = null;
+
+  /**
+   * 特定の非同期タスクを中断する関数
+   * @param {string} name - タスク識別名
+   */
+  ext.cancelTask = function(name) {
+    if (ext.activeTasks[name]) {
+      ext.activeTasks[name].cancelled = true;
+      ext.activeTasks[name] = null;
+    }
+  };
+
+  /**
+   * すべての非同期タスクを中断する関数
+   */
+  ext.cancelAllTasks = function() {
+    ext.cancelTask('horizontal');
+    ext.cancelTask('dim');
+    ext.cancelTask('definitionExtract');
+    ext.cancelTask('definitionHighlight');
+    ext.cancelTask('horizontal_leaf');
+    ext.cancelTask('horizontal_item');
+    ext.cancelTask('horizontal_para');
+    ext.cancelTask('halfToFull');
+    ext.cancelTask('half_to_full_leaf');
+    ext.cancelTask('conjunction');
+    ext.cancelTask('indent');
+  };
+
+  /**
+   * 要素配列を指定サイズのチャンクに分割し、非同期かつ非ブロッキングで処理を実行する
+   * @param {string} taskName - タスク識別名
+   * @param {Array<HTMLElement>} items - 処理対象の要素配列
+   * @param {Function} processFunc - 各要素に適用する個別処理関数
+   * @param {number} chunkSize - 1チャンク内の処理要素数
+   * @param {Function|null} onComplete - 完了時のコールバック
+   * @returns {Object} キャンセル検知用の状態オブジェクト
+   */
+  ext.runTaskInChunks = function(taskName, items, processFunc, chunkSize = 150, onComplete = null) {
+    ext.cancelTask(taskName);
+
+    const state = { cancelled: false };
+    ext.activeTasks[taskName] = state;
+
+    let index = 0;
+    function runNextChunk() {
+      if (state.cancelled) {
+        if (onComplete) onComplete(state);
+        return;
+      }
+
+      // 自らのDOM変更によるMutationObserverの無限ループを防ぐため、チャンク処理中のみ一時的に監視を解除
+      const wasObserving = ext.globalDOMObserver !== null && ext.globalDOMObserver !== undefined;
+      if (wasObserving) {
+        ext.globalDOMObserver.disconnect();
+      }
+
+      const end = Math.min(index + chunkSize, items.length);
+      for (let i = index; i < end; i++) {
+        processFunc(items[i]);
+      }
+      index = end;
+
+      // チャンク処理終了後に監視を再開
+      if (wasObserving && ext.reconnectDOMObserver) {
+        ext.reconnectDOMObserver();
+      }
+
+      if (index < items.length) {
+        if (window.requestIdleCallback) {
+          window.requestIdleCallback(runNextChunk);
+        } else {
+          setTimeout(runNextChunk, 0);
+        }
+      } else {
+        if (ext.activeTasks[taskName] === state) {
+          ext.activeTasks[taskName] = null;
+        }
+        if (onComplete) onComplete(state);
+      }
+    }
+
+    runNextChunk();
+    return state;
+  };
+
+  /**
+   * チャンク分割処理を Promise でラップした関数（async/await 順序制御用）
+   * @param {string} taskName - タスク識別名
+   * @param {Array<HTMLElement>} items - 処理対象の要素配列
+   * @param {Function} processFunc - 各要素に適用する個別処理関数
+   * @param {number} chunkSize - 1チャンク内の処理要素数
+   * @returns {Promise<Object>} キャンセル検知用の状態オブジェクト
+   */
+  ext.runTaskInChunksPromise = function(taskName, items, processFunc, chunkSize = 150) {
+    return new Promise((resolve) => {
+      ext.runTaskInChunks(taskName, items, processFunc, chunkSize, (state) => {
+        resolve(state);
+      });
+    });
+  };
+
+  /**
+   * イベントの伝播経路（Shadow DOM を含む）を走査して、指定のセレクタにマッチする要素を見つける
+   * @param {Event} event - ブラウザのイベントオブジェクト
+   * @param {string} selector - 検索対象のCSSセレクタ
+   * @returns {HTMLElement|null} マッチした最も近い要素、見つからない場合は null
+   */
+  ext.getComposedTarget = function(event, selector) {
+    if (typeof event.composedPath === 'function') {
+      const path = event.composedPath();
+      for (let i = 0; i < path.length; i++) {
+        const el = path[i];
+        if (el && el.closest) {
+          const found = el.closest(selector);
+          if (found) return found;
+        }
+      }
+    }
+    return event.target && event.target.closest ? event.target.closest(selector) : null;
+  };
+
+  /**
+   * Shadow DOM の境界を超えて親要素を遡り、指定のセレクタにマッチする要素を見つける
+   * @param {HTMLElement} element - 探索の起点となるDOM要素
+   * @param {string} selector - 検索対象のCSSセレクタ
+   * @returns {HTMLElement|null} マッチした要素、見つからない場合は null
+   */
+  ext.deepClosest = function(element, selector) {
+    let curr = element;
+    while (curr) {
+      if (curr.closest) {
+        const found = curr.closest(selector);
+        if (found) return found;
+      }
+      const root = curr.getRootNode ? curr.getRootNode() : null;
+      if (root && root.host) {
+        curr = root.host;
+      } else {
+        break;
+      }
+    }
+    return null;
+  };
+
+  /**
+   * Shadow DOM の境界を越えて、すべての要素を再帰的に検索するディープクエリ関数 (カプセル化対策 - 高速化版)
+   * @param {HTMLElement} root - 探索開始ノード
+   * @param {string} selector - CSSセレクタ
+   * @returns {HTMLElement[]} マッチした要素の配列
+   */
+  ext.deepQuerySelectorAll = function(root, selector) {
+    const results = [];
+    if (!root) return results;
+
+    // 高速化パス: ページ内に Shadow Root が見つかっていない場合、
+    // または検索元ノードが条例本文やサイドバー配下であることが明確な場合は、通常の querySelectorAll を使用する
+    const isMainOrSidebar = root.closest && (
+      root.closest('.reiki-detail') || 
+      root.closest('#primary') || 
+      root.closest('#primaryInner2') || 
+      root.closest('div[id^="l"]') || 
+      root.closest('div[id^="h:"]') || 
+      root.closest('.sidebar') || 
+      root.closest('#sidebar') || 
+      root.closest('.toc')
+    );
+
+    if (!ext.hasShadowRoots || isMainOrSidebar) {
+      if (root.querySelectorAll) {
+        try {
+          const matches = root.querySelectorAll(selector);
+          return Array.from(matches);
+        } catch (e) {}
+      }
+      return results;
+    }
+
+    // 従来の再帰的探索フォールバック（Shadow DOM が存在する可能性のあるエリア用）
+    if (root.querySelectorAll) {
+      try {
+        const matches = root.querySelectorAll(selector);
+        for (let i = 0; i < matches.length; i++) {
+          results.push(matches[i]);
+        }
+      } catch (e) {}
+    }
+    
+    function findShadows(node) {
+      if (!node) return;
+      
+      if (node.shadowRoot) {
+        try {
+          const matches = node.shadowRoot.querySelectorAll(selector);
+          for (let i = 0; i < matches.length; i++) {
+            if (!results.includes(matches[i])) {
+              results.push(matches[i]);
+            }
+          }
+        } catch (e) {}
+        findShadows(node.shadowRoot);
+      }
+      
+      let child = node.firstElementChild;
+      while (child) {
+        findShadows(child);
+        child = child.nextElementSibling;
+      }
+    }
+    
+    findShadows(root);
+    return results;
+  };
+
+  /**
+   * 現在表示されているページが条例本文表示ページであるかをURLおよびDOM構造から厳密に判定する関数
+   * 条例Webアーカイブデータベースにおいて、条例本文ページは必ず /reiki/{id} 形式のURLを持ちます。
+   * トップページ（/）、検索結果一覧（/search）、例規集一覧（/list）、使い方（/help）等では絶対に false を返します。
+   * @returns {boolean} 条例本文表示ページの場合は true、それ以外は false
+   */
+  ext.checkIfLawPage = function() {
+    const url = (typeof window !== 'undefined' && window.location) ? window.location.href : '';
+    // /reiki/{id} 形式または /reiki/ を含むURLのみを対象とする
+    const isUrlMatch = /\/reiki\/[a-zA-Z0-9_-]+/.test(url) || url.includes('/reiki/');
+    if (!isUrlMatch) {
+      return false;
+    }
+
+    // URLが条例ページの場合、DOMに条例本文コンテナが描画されているかチェック
+    const hasLawDOM = ext.getLawBody();
+    return hasLawDOM !== null;
+  };
+
+  /**
+   * 漢数字の文字列をアラビア数字の数値文字列に変換する関数
+   * 例: "百二十三" -> "123", "二〇二六" -> "2026"
+   * @param {string} kanjiStr - 対象の漢数字文字列
+   * @returns {string} 置換後のアラビア数値文字列
+   */
+  ext.kanjiToArabic = function(kanjiStr) {
+    if (!kanjiStr) return '';
+    
+    const kanjiMap = {
+      '〇': 0, '一': 1, '二': 2, '三': 3, '四': 4,
+      '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
+      '０': 0, '１': 1, '２': 2, '３': 3, '４': 4,
+      '５': 5, '６': 6, '７': 7, '８': 8, '９': 9
+    };
+    
+    const units = {
+      '十': 10,
+      '百': 100,
+      '千': 1000
+    };
+    
+    const largeUnits = {
+      '万': 10000,
+      '億': 100000000,
+      '兆': 1000000000000
+    };
+
+    // 桁区切り単位（十、百、千、万等）が含まれているかチェック
+    let hasUnit = false;
+    for (let key in units) {
+      if (kanjiStr.includes(key)) hasUnit = true;
+    }
+    for (let key in largeUnits) {
+      if (kanjiStr.includes(key)) hasUnit = true;
+    }
+
+    // 単位なし（単なる数字の羅列、例: 年号「二〇二六」や枝番「一二」など）
+    if (!hasUnit) {
+      let result = '';
+      for (let i = 0; i < kanjiStr.length; i++) {
+        const char = kanjiStr[i];
+        if (kanjiMap[char] !== undefined) {
+          result += kanjiMap[char];
+        } else {
+          result += char;
+        }
+      }
+      return result;
+    }
+
+    // 単位あり（例: 百二十三, 二万五千など）の解析
+    let total = 0;
+    let currentSection = 0; // 万、億などの単位で区切られた現在の区間
+    let currentNum = 0;
+
+    for (let i = 0; i < kanjiStr.length; i++) {
+      const char = kanjiStr[i];
+      if (kanjiMap[char] !== undefined) {
+        currentNum = kanjiMap[char];
+      } else if (units[char] !== undefined) {
+        const unitVal = units[char];
+        if (currentNum === 0) currentNum = 1; // "十"は"一十"の意味
+        currentSection += currentNum * unitVal;
+        currentNum = 0;
+      } else if (largeUnits[char] !== undefined) {
+        const largeUnitVal = largeUnits[char];
+        if (currentNum > 0) {
+          currentSection += currentNum;
+        }
+        if (currentSection === 0) currentSection = 1;
+        total += currentSection * largeUnitVal;
+        currentSection = 0;
+        currentNum = 0;
+      }
+    }
+
+    if (currentNum > 0) {
+      currentSection += currentNum;
+    }
+    total += currentSection;
+
+    return total.toString();
+  };
+
+  /**
+   * アラビア数字を法制執務形式の漢数字に変換する関数
+   * 例: 22 -> "二十二", 67 -> "六十七", 201 -> "二百一"
+   * @param {number|string} num
+   * @returns {string} 漢数字文字列
+   */
+  ext.arabicToKanji = function(num) {
+    const n = parseInt(num, 10);
+    if (isNaN(n) || n < 0) return String(num || '');
+    if (n === 0) return '〇';
+
+    const digits = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    const units = ['', '十', '百', '千'];
+    const largeUnits = ['', '万', '億'];
+
+    let result = '';
+    let temp = n;
+    let largeIdx = 0;
+
+    while (temp > 0) {
+      const part = temp % 10000;
+      if (part > 0) {
+        let partStr = '';
+        let pTemp = part;
+        for (let i = 0; i < 4 && pTemp > 0; i++) {
+          const d = pTemp % 10;
+          if (d > 0) {
+            const unit = units[i];
+            const digitStr = (d === 1 && i > 0) ? '' : digits[d];
+            partStr = digitStr + unit + partStr;
+          }
+          pTemp = Math.floor(pTemp / 10);
+        }
+        result = partStr + largeUnits[largeIdx] + result;
+      }
+      temp = Math.floor(temp / 10000);
+      largeIdx++;
+    }
+
+    return result;
+  };
+
+  /**
+   * 算用数字を含む公布法令番号を e-Gov 法令API のキー形式である漢数字形式に変換する関数
+   * 例: "昭和22年法律第67号" -> "昭和二十二年法律第六十七号"
+   * 例: "平成15年法律第57号" -> "平成十五年法律第五十七号"
+   * 例: "令和元年政令第1号"   -> "令和元年政令第一号"
+   * @param {string} rawLawNum
+   * @returns {string} 漢数字形式の公布番号
+   */
+  ext.toKanjiLawNum = function(rawLawNum) {
+    if (!rawLawNum || typeof rawLawNum !== 'string') return '';
+    let str = rawLawNum.trim();
+    str = str.replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xfee0));
+
+    const regex = /(明治|大正|昭和|平成|令和)\s*(元|[0-9]+|[〇一二三四五六七八九十百千万]+)\s*年\s*([^\s0-9第〇一二三四五六七八九十百千万]+?)\s*(?:第\s*)?([0-9]+|[〇一二三四五六七八九十百千万]+)\s*号?/i;
+    const match = str.match(regex);
+    if (!match) return str;
+
+    const era = match[1];
+    let year = match[2];
+    const type = match[3].trim();
+    let num = match[4];
+
+    let yearKanji = year;
+    if (year === '元') {
+      yearKanji = '元';
+    } else if (/^[0-9]+$/.test(year)) {
+      yearKanji = ext.arabicToKanji(year);
+    }
+
+    let numKanji = num;
+    if (/^[0-9]+$/.test(num)) {
+      numKanji = ext.arabicToKanji(num);
+    }
+
+    return `${era}${yearKanji}年${type}第${numKanji}号`;
+  };
+
+  /**
+   * 半角アラビア数字を全角アラビア数字に変換する関数
+   * 例: "123" -> "１２３"
+   * @param {string|number} numStr - 置換前の半角文字列または数値
+   * @returns {string} 全角数値文字列
+   */
+  ext.toFullWidthArabic = function(numStr) {
+    if (!numStr) return '';
+    return numStr.toString().replace(/[0-9]/g, function(s) {
+      return String.fromCharCode(s.charCodeAt(0) + 0xFEE0);
+    });
+  };
+
+  /**
+   * 全角アラビア数字を半角アラビア数字に変換する関数
+   * 例: "１２３" -> "123"
+   * @param {string|number} numStr - 置換前の全角文字列または数値
+   * @returns {string} 半角数値文字列
+   */
+  ext.toHalfWidthArabic = function(numStr) {
+    if (!numStr) return '';
+    return numStr.toString().replace(/[\uff10-\uff19]/g, function(s) {
+      return String.fromCharCode(s.charCodeAt(0) - 0xFEE0);
+    });
+  };
+
+  /**
+   * 法令番号（公布番号）を比較・照合可能な標準キー形式に正規化する関数
+   * 漢数字表記（昭和二十二年法律第六十七号）と算用数字表記（昭和22年法律第67号）を
+   * 同一の「昭和-22-法律-67」のような標準形式に変換します。
+   *
+   * @param {string} lawNumStr - 対象の法令番号文字列
+   * @returns {string} 正規化されたキー
+   */
+  ext.normalizeLawNum = function(lawNumStr) {
+    if (!lawNumStr || typeof lawNumStr !== 'string') return '';
+
+    // トリムと全角数字の半角化
+    let str = lawNumStr.trim();
+    str = str.replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xfee0));
+
+    // 元号 + 年 + 法令種別 + 号 の解析
+    // 例: 昭和22年法律第67号, 昭和二十二年法律第六十七号, 令和元年政令第1号, 平成12年内閣府令第5号など
+    const regex = /(明治|大正|昭和|平成|令和)\s*(元|[0-9]+|[〇一二三四五六七八九十百千万]+)\s*年\s*([^\s0-9第〇一二三四五六七八九十百千万]+?)\s*(?:第\s*)?([0-9]+|[〇一二三四五六七八九十百千万]+)\s*号?/i;
+    const match = str.match(regex);
+    if (match) {
+      const era = match[1];
+      let year = match[2];
+      if (year === '元') {
+        year = '1';
+      } else if (/[〇一二三四五六七八九十百千万]/.test(year)) {
+        year = ext.kanjiToArabic ? ext.kanjiToArabic(year) : year;
+      }
+      const type = match[3].trim();
+      let num = match[4];
+      if (/[〇一二三四五六七八九十百千万]/.test(num)) {
+        num = ext.kanjiToArabic ? ext.kanjiToArabic(num) : num;
+      }
+      return `${era}-${year}-${type}-${num}`;
+    }
+
+    return str.replace(/\s+/g, '').replace(/第/g, '').replace(/号/g, '');
+  };
+
+  /**
+   * 漢数字または全角数字を含む条番号文字列を正規化キーに変換する
+   * 例: '1' -> '1', '１２' -> '12', '十二' -> '12', '第12条の2' -> '12-2', '12_2' -> '12-2', '12-3-4' -> '12-3-4'
+   * 附則・別表・様式のエイリアスもサポート:
+   * '附則' -> 'suppl', '別表1' -> 'table-1', '様式第1号' -> 'form-1'
+   * @param {string} raw
+   * @returns {string|null}
+   */
+  ext.normalizeArticleKey = function(raw) {
+    if (!raw) return null;
+    let s = String(raw).trim();
+
+    // 附則のエイリアス
+    if (/^(?:附則|附[　\s]*則|ふそく|suppl)$/i.test(s)) {
+      return 'suppl';
+    }
+    const supplMatch = s.match(/^(?:附則|附[　\s]*則|suppl)[-_]?([0-9０-９一二三四五六七八九十]+)$/i);
+    if (supplMatch) {
+      const num = ext.normalizeArticleKey(supplMatch[1]);
+      return 'suppl-' + num;
+    }
+
+    // 別表のエイリアス
+    if (/^(?:別表|べっぴょう)$/i.test(s)) {
+      return 'table-1';
+    }
+    const tableMatch = s.match(/^(?:別表|table)[-_]?(?:第)?([0-9０-９一二三四五六七八九十]+(?:[-_の][0-9０-９一二三四五六七八九十]+)?)$/i);
+    if (tableMatch) {
+      const num = ext.normalizeArticleKey(tableMatch[1]);
+      return 'table-' + num;
+    }
+
+    // 様式のエイリアス
+    if (/^(?:様式|ようしき)$/i.test(s)) {
+      return 'form-1';
+    }
+    const formMatch = s.match(/^(?:様式(?:第)?([0-9０-９一二三四五六七八九十]+)(?:号)?|第([0-9０-９一二三四五六七八九十]+)号?様式|form[-_]?([0-9０-９一二三四五六七八九十]+))$/i);
+    if (formMatch) {
+      const rawNum = formMatch[1] || formMatch[2] || formMatch[3];
+      const num = ext.normalizeArticleKey(rawNum);
+      return 'form-' + num;
+    }
+
+    // '第' の除去
+    s = s.replace(/^第/, '');
+
+    // 全角数字・英数記号の半角化
+    s = s.replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+    s = s.replace(/[ー−―_]/g, '-');
+
+    // 「条の」「条」「の」の統一
+    s = s.replace(/条の/g, '-').replace(/条/g, '').replace(/の/g, '-');
+
+    // 漢数字の変換（例: '十二' -> '12', '百二十三' -> '123'）
+    const parts = s.split('-');
+    const converted = parts.map(p => {
+      p = p.trim();
+      if (/^[〇一二三四五六七八九十百千万]+$/.test(p)) {
+        return ext.kanjiToArabic ? ext.kanjiToArabic(p) : p;
+      }
+      return p;
+    });
+    s = converted.join('-');
+
+    // 数字とハイフンのみを取り出す（枝番が複数続く場合も対応）
+    const m = s.match(/^(\d+(?:-\d+)*)/);
+    if (m) {
+      return m[1];
+    }
+    return null;
+  };
+
+  /**
+   * ヘッダーコンテナ（ステータスバッジと条文ジャンプ検索ボックスを格納する親要素）を取得または作成する関数
+   * @returns {HTMLElement} ヘッダーのコンテナDIV要素
+   */
+  ext.getOrCreateHeaderContainer = function() {
+    let container = document.getElementById('egov-ext-header-container');
+    if (!container) {
+      container = document.createElement('div');
+      container.id = 'egov-ext-header-container';
+      container.className = 'egov-ext-header-container';
+      document.body.appendChild(container);
+    }
+    return container;
+  };
+
+  /**
+   * 空になったヘッダーコンテナをDOMから削除する関数
+   */
+  ext.checkAndRemoveHeaderContainer = function() {
+    const container = document.getElementById('egov-ext-header-container');
+    if (container && container.children.length === 0) {
+      container.remove();
+    }
+  };
+
+  /**
+   * 拡張機能の稼働状況を画面の右上のヘッダーエリアにバッジとして視覚表示する関数
+   * @param {number|null} [termsCount=null] - 登録された定義語の件数
+   */
+  ext.updateStatusBadge = function(termsCount = null) {
+    const existing = document.getElementById('egov-ext-status-badge');
+    if (existing) {
+      existing.remove();
+    }
+    
+    if (!ext.settings.global) {
+      ext.checkAndRemoveHeaderContainer();
+      return;
+    }
+
+    const isLawPage = ext.checkIfLawPage();
+    
+    const badge = document.createElement('div');
+    badge.id = 'egov-ext-status-badge';
+    badge.className = 'egov-ext-status-badge';
+    
+    const dot = document.createElement('span');
+    dot.style.width = '8px';
+    dot.style.height = '8px';
+    dot.style.borderRadius = '50%';
+    dot.style.background = isLawPage ? '#4caf50' : '#ff9800'; // 法令ページは緑、その他はオレンジ
+    dot.style.display = 'inline-block';
+    
+    badge.appendChild(dot);
+    
+    let label = isLawPage ? 'ひもとき稼働中' : 'ひもとき有効';
+    badge.appendChild(document.createTextNode(label));
+    
+    const headerContainer = ext.getOrCreateHeaderContainer();
+    if (headerContainer.firstChild) {
+      headerContainer.insertBefore(badge, headerContainer.firstChild);
+    } else {
+      headerContainer.appendChild(badge);
+    }
+  };
+
+  /* ---------------------------------------------------------------------------
+   * ホバーポップアップ共通基盤
+   *
+   * 参照条文プレビュー（refer_popup.js）と定義語ホバー辞書（definition.js）は
+   * 表示するDOMの中身が違うだけで、生成・遅延制御・位置決め・非表示は同一である。
+   * 両者の差異が広がるのを防ぐため、共通処理をここに集約する。
+   * ------------------------------------------------------------------------- */
+
+  /**
+   * ポップアップとアンカー（リンク・定義語）との間隔（px）
+   * @type {number}
+   */
+  const POPUP_GAP = 8;
+
+  /**
+   * ポップアップをビューポート端から離す最小マージン（px）
+   * @type {number}
+   */
+  const POPUP_VIEWPORT_MARGIN = 10;
+
+  /**
+   * ポップアップ用のDIV要素を取得する。未作成、またはSPA遷移などで
+   * DOMから切り離されてしまった場合は再作成して body に追加する。
+   * @param {HTMLElement|null} current - 現在保持している要素の参照
+   * @param {string} className - 付与するクラス名（スペース区切り可）
+   * @returns {HTMLElement} ポップアップ要素
+   */
+  ext.ensurePopupEl = function(current, className) {
+    if (current && document.body.contains(current)) return current;
+    const el = document.createElement('div');
+    el.className = className;
+    document.body.appendChild(el);
+    return el;
+  };
+
+  /**
+   * ポップアップの内容を、スクロール可能な内側ラッパーごと差し替える。
+   *
+   * 矢印（caret）はポップアップの外側に疑似要素で描かれるため、ポップアップ本体に
+   * overflow を持たせると切り取られてしまう。スクロールは内側のラッパーが担当する。
+   *
+   * @param {HTMLElement} el - ポップアップ要素
+   * @param {...Node} nodes - 内容として挿入するノード
+   * @returns {HTMLElement} 生成されたスクロールラッパー要素
+   */
+  ext.setPopupContent = function(el, ...nodes) {
+    el.textContent = '';
+    const scroll = document.createElement('div');
+    scroll.className = 'egov-ext-popup__scroll';
+    nodes.forEach(node => scroll.appendChild(node));
+    el.appendChild(scroll);
+    return scroll;
+  };
+
+  /**
+   * ポップアップをアンカー要素に対して配置する。
+   *
+   * 下側に収まらない場合は上側へフリップし、上下いずれにも収まらない場合は
+   * ビューポート内にクランプする。左右も同様にビューポート内へ収める。
+   * 配置方向は data-placement 属性に反映され、CSS側の矢印（caret）の向きに使われる。
+   *
+   * @param {HTMLElement} el - 配置対象のポップアップ要素
+   * @param {DOMRect|HTMLElement} targetOrRect - アンカー要素またはその getBoundingClientRect() の結果
+   */
+  ext.positionPopup = function(el, targetOrRect) {
+    if (!el || !targetOrRect) return;
+
+    // targetOrRect が HTMLElement の場合は getBoundingClientRect() を取得する防護策
+    let rect = targetOrRect;
+    if (typeof targetOrRect.getBoundingClientRect === 'function') {
+      rect = targetOrRect.getBoundingClientRect();
+    }
+
+    // 表示前にサイズを確定させる。visibility:hidden のまま可視化しておくことで、
+    // 一度だけのレイアウト計測でフリップ判定と座標決定の両方をまかなう。
+    el.classList.add('measuring');
+
+    const popupWidth = el.offsetWidth;
+    const popupHeight = el.offsetHeight;
+    const viewportWidth = document.documentElement.clientWidth;
+    const viewportHeight = document.documentElement.clientHeight;
+
+    // --- 垂直方向: 下に収まらなければ上へフリップする ---
+    const spaceBelow = viewportHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const needed = popupHeight + POPUP_GAP;
+
+    let placement;
+    let top;
+    if (spaceBelow >= needed || spaceBelow >= spaceAbove) {
+      placement = 'bottom';
+      top = rect.bottom + POPUP_GAP;
+    } else {
+      placement = 'top';
+      top = rect.top - popupHeight - POPUP_GAP;
+    }
+    // どちらにも収まらない場合に備えてビューポート内へクランプする
+    const maxTop = viewportHeight - popupHeight - POPUP_VIEWPORT_MARGIN;
+    top = Math.max(POPUP_VIEWPORT_MARGIN, Math.min(top, maxTop));
+
+    // --- 水平方向: 画面右半分のアンカーは右端揃えにして画面外へのはみ出しを避ける ---
+    let left = (rect.left > viewportWidth / 2) ? (rect.right - popupWidth) : rect.left;
+    const maxLeft = viewportWidth - popupWidth - POPUP_VIEWPORT_MARGIN;
+    left = Math.max(POPUP_VIEWPORT_MARGIN, Math.min(left, maxLeft));
+
+    el.dataset.placement = placement;
+    el.style.left = `${left + window.scrollX}px`;
+    el.style.top = `${top + window.scrollY}px`;
+
+    // 矢印（caret）をアンカーの中心に合わせる。ポップアップ左端からの相対位置で指定し、
+    // 角丸に食い込まないよう両端16pxの範囲内にクランプする。
+    const anchorCenter = rect.left + rect.width / 2;
+    const caretOffset = Math.max(16, Math.min(anchorCenter - left, popupWidth - 16));
+    el.style.setProperty('--egov-popup-caret', `${caretOffset}px`);
+
+    el.classList.remove('measuring');
+  };
+
+  /**
+   * ポップアップを表示状態にする
+   * @param {HTMLElement} el - ポップアップ要素
+   */
+  ext.showPopup = function(el) {
+    if (el) el.classList.add('visible');
+  };
+
+  /**
+   * ポップアップを非表示にし、内容の再構築判定に使うキーをクリアする
+   * @param {HTMLElement|null} el - ポップアップ要素
+   */
+  ext.hidePopup = function(el) {
+    if (!el) return;
+    el.classList.remove('visible');
+    el.dataset.activeKey = '';
+  };
+
+  /**
+   * ホバー意図（hover intent）を判定してポップアップの表示・非表示を制御するコントローラを生成する。
+   *
+   * リンクの上をマウスが通過しただけでポップアップが明滅するのを防ぐため表示を遅らせ、
+   * ポップアップ本体へマウスを移す猶予を作るため非表示も遅らせる。
+   * 既に表示中に同種の別ターゲットへ移った場合は、待たされる感覚を避けて即座に差し替える。
+   *
+   * @param {Object} options
+   * @param {Function} options.getEl - 現在のポップアップ要素を返す関数
+   * @param {Function} options.onShow - 表示時に呼ばれる関数。引数はホバー対象要素
+   * @param {number} [options.enterDelay=180] - 表示までの遅延（ミリ秒）
+   * @param {number} [options.leaveDelay=150] - 非表示までの遅延（ミリ秒）
+   * @returns {{enter: Function, leave: Function, cancel: Function}} コントローラ
+   */
+  ext.createHoverIntent = function(options) {
+    const enterDelay = options.enterDelay != null ? options.enterDelay : 180;
+    const leaveDelay = options.leaveDelay != null ? options.leaveDelay : 150;
+
+    let enterTimer = null;
+    let leaveTimer = null;
+
+    function clearTimers() {
+      if (enterTimer) { clearTimeout(enterTimer); enterTimer = null; }
+      if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null; }
+    }
+
+    return {
+      /**
+       * ホバー対象に入ったことを通知する
+       * @param {HTMLElement} target - ホバーされた要素
+       */
+      enter(target) {
+        clearTimers();
+        const el = options.getEl();
+        // 既に別の内容を表示中なら、遅延を挟まず即座に差し替える
+        if (el && el.classList.contains('visible')) {
+          options.onShow(target);
+          return;
+        }
+        enterTimer = setTimeout(() => {
+          enterTimer = null;
+          options.onShow(target);
+        }, enterDelay);
+      },
+
+      /**
+       * ポップアップ本体にマウスが入ったことを通知し、進行中の非表示待ちを取り消す。
+       * アンカーとポップアップの間には隙間があるため、そこを横切る間に走り出した
+       * 非表示タイマーをここで止めないと、ポップアップ上にいるのに消えてしまう。
+       */
+      hold() {
+        clearTimers();
+      },
+
+      /**
+       * ホバー対象から離れたことを通知する（猶予後に非表示）
+       */
+      leave() {
+        clearTimers();
+        leaveTimer = setTimeout(() => {
+          leaveTimer = null;
+          ext.hidePopup(options.getEl());
+        }, leaveDelay);
+      },
+
+      /**
+       * タイマーを破棄して即座に非表示にする（設定OFF・ページ遷移時など）
+       */
+      cancel() {
+        clearTimers();
+        ext.hidePopup(options.getEl());
+      }
+    };
+  };
+
+  /**
+   * ポップアップ表示用にDOM要素（見出しと本文）をインライン化・成形する共通関数
+   * @param {HTMLElement} container - 成形対象のコンテナ要素
+   */
+  ext.formatInlinePreview = function(container) {
+    const titles = container.querySelectorAll('._div_ArticleTitle, .ArticleTitle, .paragraphtitle');
+    titles.forEach(t => {
+      t.classList.add('egov-ext-inline');
+      let hasInnerDiv = false;
+      Array.from(t.children).forEach(child => {
+         if (child.tagName.toLowerCase() === 'div') {
+           child.classList.add('egov-ext-inline');
+           hasInnerDiv = true;
+         }
+      });
+      if (!hasInnerDiv) {
+        if (!t.textContent.includes('　')) {
+          const space = document.createElement('span');
+          space.textContent = '　';
+          t.appendChild(space);
+        }
+      }
+    });
+
+    const sentences = container.querySelectorAll('._div_ParagraphSentence, .ParagraphSentence, ._div_ItemSentence, .ItemSentence, ._div_Sentence, .Sentence, .sentence');
+    sentences.forEach(s => {
+      const text = s.textContent.trim();
+      if (!/^[0-9０-９]/.test(text)) {
+        s.classList.add('egov-ext-inline');
+        s.querySelectorAll('br').forEach(br => br.remove());
+      }
+    });
+  };
+
+  /**
+   * 条例本文が表示されるコンテナ要素を取得する関数
+   * @returns {HTMLElement|null} コンテナ要素
+   */
+  ext.getLawBody = function() {
+    // 検索結果カードや抜粋コンテナ内の要素であるかを判定するヘルパー（誤爆防止）
+    const isInsideSearchResult = (el) => {
+      if (!el || !el.closest) return false;
+      return el.closest('.result-card, .result-list, .reiki-content, .search, .reiki-entry, .hl') !== null;
+    };
+
+    // 1. 標準的な既知のコンテナIDを検索（検索結果カード内の抜粋は除外）
+    const primaryInner2 = document.getElementById('primaryInner2');
+    if (primaryInner2 && !isInsideSearchResult(primaryInner2)) return primaryInner2;
+
+    const primary = document.getElementById('primary');
+    if (primary && !isInsideSearchResult(primary)) return primary;
+
+    // 条例詳細専用コンテナ（.reiki-detail）が存在する場合はその中を優先探索
+    const reikiDetail = document.querySelector('.reiki-detail');
+    const rootSearch = reikiDetail || document;
+
+    // 2. もし見つからない場合、パターンB（d1-law）の要素（h:hL...）から親を遡って特定
+    const anyPatternBEl = rootSearch.querySelector('div[id^="h:"]');
+    if (anyPatternBEl && !isInsideSearchResult(anyPatternBEl)) {
+      let parent = anyPatternBEl.parentElement;
+      while (parent && parent !== document.body) {
+        if (parent.id && (parent.id.includes('content') || parent.id.includes('inner') || parent.id.includes('main') || parent.id.includes('primary') || parent.id.includes('Body'))) {
+          return parent;
+        }
+        parent = parent.parentElement;
+      }
+      return anyPatternBEl.parentElement || document.body;
+    }
+
+    // 3. パターンA（g-reiki）の要素（l...）から親を遡って特定
+    const patternAElements = rootSearch.querySelectorAll('div[id^="l"]');
+    for (const anyPatternAEl of patternAElements) {
+      if (isInsideSearchResult(anyPatternAEl)) continue;
+      let parent = anyPatternAEl.parentElement;
+      while (parent && parent !== document.body) {
+        if (parent.id && (parent.id.includes('content') || parent.id.includes('inner') || parent.id.includes('main') || parent.id.includes('primary') || parent.id.includes('Body'))) {
+          return parent;
+        }
+        parent = parent.parentElement;
+      }
+      return anyPatternAEl.parentElement || document.body;
+    }
+
+    return null;
+  };
+
+  /**
+   * 現在の条例表示HTMLのレイアウトパターン（パターンA または パターンB）を検出する関数
+   * @param {HTMLElement} container - 本文コンテナ要素
+   * @returns {string} 'patternA' または 'patternB'
+   */
+  ext.detectLayoutPattern = function(container) {
+    if (!container) return 'patternA';
+    
+    // パターンBのID付きdivが存在するか確認
+    const hasPatternB = container.querySelector('div[id^="h:hL"]') !== null ||
+                         container.querySelector('div[id^="h:"]') !== null;
+    
+    return hasPatternB ? 'patternB' : 'patternA';
+  };
+
+  /**
+   * 条例本文の行要素（パターンA: div[id^="l"], パターンB: div[id^="h:hL"], div[id^="h:"]）を特定する共通セレクタ定数
+   * @type {string}
+   */
+  ext.LAW_LINE_SELECTOR = 'div[id^="l"], div[id^="h:hL"], div[id^="h:"]';
+
+  /**
+   * URLから法令・条例のID（例: c2601-075426-78551665）を抽出する共通ヘルパー関数
+   * @param {string} urlString - 解析対象のURL文字列
+   * @returns {string|null} 抽出されたID、見つからない場合はnull
+   */
+  ext.getLawIdFromUrl = function(urlString) {
+    if (!urlString) return null;
+    try {
+      const match = urlString.match(/\/reiki\/([a-zA-Z0-9_-]+)/);
+      if (match) return match[1];
+    } catch (e) {}
+    return null;
+  };
+
+  /**
+   * ブロック要素のセレクタ定数
+   * @type {string}
+   */
+  ext.BLOCK_SELECTOR = 'div, p, h1, h2, h3, h4, h5, h6, li, td, th';
+
+  /**
+   * 指定コンテナから、内部にそれ以上ブロック要素を持たない末端（leaf）ブロック要素を収集する共通高速関数。
+   * ブラウザネイティブの querySelector による早期打ち切り（子孫ブロックが1つでもあれば即探索終了）を活用し、
+   * 不要な全子孫走査を大幅に削減して高速化を実現します。
+   *
+   * @param {HTMLElement} container - 探索の起点となるコンテナ要素
+   * @param {Object} [options={}] - 収集オプション
+   * @param {boolean} [options.includeInlineAsCandidate=false] - 候補要素に span, a を含めるか（横書き表記変換用）
+   * @param {string|null} [options.excludedSelector=null] - 除外する見出し・キャプション等のCSSセレクタ
+   * @param {boolean} [options.isPartialTarget=false] - ポップアップ等の部分適用か（サイドバー除外のスキップ判定）
+   * @returns {HTMLElement[]} 末端ブロック要素の配列
+   */
+  ext.collectLeafBlocks = function(container, options = {}) {
+    if (!container) return [];
+
+    const {
+      includeInlineAsCandidate = false,
+      excludedSelector = null,
+      isPartialTarget = false
+    } = options;
+
+    const candidateSelector = includeInlineAsCandidate
+      ? 'div, p, h1, h2, h3, h4, h5, h6, li, td, th, span, a'
+      : ext.BLOCK_SELECTOR;
+
+    let candidates = [];
+    if (container.matches && container.matches(candidateSelector)) {
+      candidates.push(container);
+    }
+    const queryMatches = ext.deepQuerySelectorAll(container, candidateSelector);
+    candidates = candidates.concat(Array.from(queryMatches));
+
+    const titlebar = document.getElementById('titlebar');
+
+    return candidates.filter(el => {
+      // 拡張機能自作UI内の要素は除外
+      if (el.closest && (
+        el.closest('.egov-ext-header-container') ||
+        el.closest('#egov-ext-status-badge') ||
+        el.closest('.egov-ext-popup')
+      )) {
+        return false;
+      }
+
+      // タイトルバー内の要素は除外
+      if (titlebar && (titlebar === el || titlebar.contains(el))) {
+        return false;
+      }
+
+      // 部分適用（ポップアップ内など）でない場合、目次・サイドバー内の要素を除外
+      if (!isPartialTarget && ext.deepClosest(el, '.sidebar, #sidebar, .toc')) {
+        return false;
+      }
+
+      // 見出しやキャプション等の特定セレクタが指定されている場合の除外
+      if (excludedSelector) {
+        if (el.matches && el.matches(excludedSelector)) return false;
+        if (ext.deepClosest(el, excludedSelector)) return false;
+      }
+
+      // アイコンフォント（Material Icons等）やコードブロック要素自体の除外
+      if (el.matches && el.matches('.material-icons, [class*="material-icons"], svg, code, pre, script, style')) {
+        return false;
+      }
+
+      // 末端（leaf）判定: 子要素・子孫にブロック要素が存在しないこと（ネイティブによる高速早期打ち切り）
+      return el.querySelector(ext.BLOCK_SELECTOR) === null;
+    });
+  };
+
+  /**
+   * アイコンフォント（Material Icons等）やコード、SVGなど、
+   * テキスト変換（半角全角変換、漢数字変換等）やハイライトから保護すべきノード・要素かを判定する共通ヘルパー
+   * @param {Node|HTMLElement} node - 判定対象ノード
+   * @returns {boolean}
+   */
+  ext.isExcludedIconOrCodeNode = function(node) {
+    if (!node) return true;
+    const el = node.nodeType === 3 ? (node.parentElement || node.parentNode) : node;
+    if (!el || typeof el.closest !== 'function') return false;
+
+    // Material Icons, FontAwesome, SVG, コードタグ, 非翻訳要素等の保護
+    if (el.closest('.material-icons, [class*="material-icons"], .notranslate, svg, code, pre, kbd, samp, script, style, .no-print')) {
+      return true;
+    }
+
+    const tag = (el.tagName || '').toUpperCase();
+    if (tag === 'CODE' || tag === 'PRE' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') {
+      return true;
+    }
+
+    return false;
+  };
+
+  /**
+   * 法令名・条例名の前方に誤って巻き込まれた地の文（助詞や文脈語句）を削ぎ落とす共通関数
+   * @param {string} rawLawName 
+   * @returns {string} クリーンアップ後の法令名・条例名
+   */
+  ext.cleanPrefixFromLawName = function(rawLawName, customAliases = null) {
+    if (!rawLawName) return '';
+    let name = rawLawName.replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]]+/g, '').trim();
+
+    // 1. 先頭の一般的な接続詞・助詞・接頭辞・数字・空白・法令文脈指示語・前置動詞を除去
+    // 「ただし，第1条中松山市体育施設条例第1条第1項の表…」のように、改正条文では
+    // 「第◯条中」が例規名の直前に置かれる。これを残すと例規名の範囲がずれるため削ぐ。
+    const prefixMatch = name.match(/^(?:第[0-9０-９一二三四五六七八九十百千]+条中|及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|旧|新|前[項条段]の?|次[項条段]の?|同[項条段]の?|(?:全部|一部)?改正(?:した|された|に係る|の)?|(?:公布|施行|制定|廃止|定め)した|[0-9０-９一二三四五六七八九十百千とにはをがでのからより、\s　])+/);
+    if (prefixMatch) {
+      name = name.substring(prefixMatch[0].length).replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]]+/g, '').trim();
+    }
+
+    // 2. 内部に文脈語句や地の文の助詞が残っている場合（例: "開示請求に係る行政文書が地方自治法", "別表に掲げる附属機関設置条例", "前項の附属機関設置条例", "場合に関する法"）
+    // ※「〜に関する法律」「〜についての条例」等の内部表現を保護しつつ、文脈境界（「に係る」「についての」「において」等）で分割
+    const boundaryRegex = /(?:に係る|についての|について|において|であって|として|による|により|によって|に基づく|に基づき|に掲げる|掲げる|に規定する|規定する|に定める|定める|に関する|に関し|前[項条段]の|次[項条段]の|同[項条段]の|[がはをへからよりでにて]|に(?!関する|関し))+/g;
+    let m;
+    let lastCutIdx = -1;
+    while ((m = boundaryRegex.exec(name)) !== null) {
+      const cand = name.substring(m.index + m[0].length).replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]、，,]+/g, '').trim();
+      // 分割後の候補が「関する」「関し」「ついて」「の」等で始まっている場合は不当な分割なので除外
+      if (/^(?:関する|関し|ついて|関|の)/.test(cand)) {
+        continue;
+      }
+      // 登録略称であれば単体サフィックス（「法」「令」等）でも許可
+      const isRegisteredAlias = (customAliases && customAliases.has && customAliases.has(cand)) ||
+                                (ext.externalLawState && ext.externalLawState.aliases && ext.externalLawState.aliases.has(cand)) ||
+                                (ext.relatedReikiState && ext.relatedReikiState.aliases && ext.relatedReikiState.aliases.has(cand));
+      if (!isRegisteredAlias && /^(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|法|令|条例)$/.test(cand)) {
+        continue;
+      }
+      // 分割後の候補が法令・条例サフィックス（法、法律、条例、規則、規程等）で終わっているか確認
+      if (cand && (isRegisteredAlias || /(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|法|令|条例)$/.test(cand))) {
+        lastCutIdx = m.index + m[0].length;
+      }
+    }
+    if (lastCutIdx >= 0) {
+      name = name.substring(lastCutIdx).replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]、，,]+/g, '').trim();
+    }
+
+    return name;
+  };
+
+})(window.egovExt);
+

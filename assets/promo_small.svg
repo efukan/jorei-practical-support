@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 280" width="440" height="280">
+  <defs>
+    <pattern id="bgdots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="0.9" fill="#ffffff" fill-opacity="0.07" />
+    </pattern>
+  </defs>
+
+  <!-- 条例Webアーカイブ公式ティールネイビー (#195872) -->
+  <rect width="440" height="280" fill="#195872" />
+  <rect width="440" height="280" fill="url(#bgdots)" />
+
+  <!-- 左側：印影アイコン（中心 y=140） -->
+  <g transform="translate(60, 140)">
+    <g transform="rotate(-5)">
+      <circle cx="0" cy="0" r="46" fill="none" stroke="#ffffff" stroke-width="4.2" />
+      <text
+        x="0"
+        y="2"
+        fill="#ffffff"
+        font-family="Shippori Mincho B1 OTF, 'Hiragino Mincho ProN', 'Yu Mincho', serif"
+        font-weight="600"
+        font-size="54"
+        text-anchor="middle"
+        dominant-baseline="central"
+      >条</text>
+    </g>
+  </g>
+
+  <!-- 右側テキスト（ひもときシリーズ共通レイアウト：特大文字＆ゆったり余白） -->
+  <g transform="translate(130, 86)">
+    <!-- メインタイトル -->
+    <text x="0" y="0" fill="#ffffff" font-family="'IBM Plex Sans JP', 'Hiragino Sans', 'BIZ UDPGothic', sans-serif" font-weight="700" font-size="21" letter-spacing="0.2">条例Webアーカイブひもとき</text>
+
+    <!-- サブ見出し（Chrome 拡張機能） -->
+    <text x="0" y="25" font-family="'BIZ UDPGothic', 'Hiragino Sans', sans-serif" font-size="12" font-weight="700" fill="#f0c05a" letter-spacing="1.5">Chrome 拡張機能</text>
+
+    <!-- シャンパンゴールド水平線 -->
+    <line x1="0" y1="37" x2="295" y2="37" stroke="#f0c05a" stroke-opacity="0.85" stroke-width="1.5" />
+
+    <!-- 2行キャッチコピー（特大16.5px） -->
+    <text x="0" y="73" font-family="'BIZ UDPGothic', 'Hiragino Sans', sans-serif" font-weight="600" font-size="16.5" fill="#ffffff" letter-spacing="0.8">括弧を薄く、定義語を引き</text>
+    <text x="0" y="108" font-family="'BIZ UDPGothic', 'Hiragino Sans', sans-serif" font-weight="600" font-size="16.5" fill="#ffffff" letter-spacing="0.8">参照・引用条文を、その場に</text>
+  </g>
+</svg>

@@ -1,0 +1,356 @@
+/**
+ * tests/test_extension_integrity.js
+ *
+ * 「条例Webアーカイブひもとき」拡張機能の総合健全性（Integrity）検証テストスイート。
+ * 以下の項目を網羅的にテストします：
+ *   1. manifest.json と各リソースファイルの実在性
+ *   2. popup.html / options.html / popup.js / options.js / utils.js 間の設定キー整合性
+ *   3. 印刷スタイル (@media print) の定義検証
+ *   4. 配布ZIPパッケージ健全性（存在時：全必須リソースの内包、開発ファイルの除外）
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('jsdom');
+const assert = require('assert');
+const { execSync } = require('child_process');
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+let totalTests = 0;
+let passedTests = 0;
+
+function runTest(name, fn) {
+  totalTests++;
+  try {
+    fn();
+    console.log(`  ✓ ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ✗ ${name}`);
+    console.error(`    ${err.message}`);
+    throw err;
+  }
+}
+
+async function runAsyncTest(name, fn) {
+  totalTests++;
+  try {
+    await fn();
+    console.log(`  ✓ ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ✗ ${name}`);
+    console.error(`    ${err.message}`);
+    throw err;
+  }
+}
+
+async function main() {
+  console.log('=== 条例Webアーカイブひもとき: 拡張機能総合健全性 (Integrity) 検証 ===\n');
+
+  // =============================================================================
+  // 1. manifest.json とリソース実在性
+  // =============================================================================
+  console.log('--- 1. manifest.json & リソース実在性 ---');
+
+  const manifestPath = path.join(ROOT_DIR, 'manifest.json');
+  assert(fs.existsSync(manifestPath), 'manifest.json がルートに存在する');
+
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+  runTest('manifest.json の必須メタデータ検証', () => {
+    assert.strictEqual(manifest.manifest_version, 3, 'Manifest V3 であること');
+    assert.strictEqual(manifest.name, '条例Webアーカイブひもとき', '名称が「条例Webアーカイブひもとき」であること');
+    assert(manifest.version, 'version が定義されていること');
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+    assert.strictEqual(manifest.version, pkg.version, `manifest.json と package.json のバージョンが一致していること (${manifest.version})`);
+    assert(manifest.description, 'description が定義されていること');
+    assert(Array.isArray(manifest.host_permissions), 'host_permissions が配列として定義されていること');
+    assert(manifest.host_permissions.includes('https://laws.e-gov.go.jp/*'), 'e-Gov法令APIのホスト権限が含まれていること');
+  });
+
+  runTest('content_scripts の登録ファイルがすべて実在すること', () => {
+    assert(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length > 0, 'content_scripts が定義されている');
+    const cs = manifest.content_scripts[0];
+    
+    cs.css.forEach(cssFile => {
+      const p = path.join(ROOT_DIR, cssFile);
+      assert(fs.existsSync(p), `CSSファイル '${cssFile}' が実在する`);
+    });
+
+    cs.js.forEach(jsFile => {
+      const p = path.join(ROOT_DIR, jsFile);
+      assert(fs.existsSync(p), `JSファイル '${jsFile}' が実在する`);
+    });
+  });
+
+  runTest('アイコンファイル（16, 48, 128）が実在すること', () => {
+    ['16', '48', '128'].forEach(size => {
+      const iconRel = manifest.icons[size];
+      assert(iconRel, `manifest.icons['${size}'] が定義されている`);
+      assert(fs.existsSync(path.join(ROOT_DIR, iconRel)), `アイコンファイル '${iconRel}' が実在する`);
+    });
+  });
+
+  runTest('popup, options, background リソースが実在すること', () => {
+    const popupPath = path.join(ROOT_DIR, manifest.action.default_popup);
+    assert(fs.existsSync(popupPath), `default_popup '${manifest.action.default_popup}' が実在する`);
+
+    const optionsPath = path.join(ROOT_DIR, manifest.options_ui.page);
+    assert(fs.existsSync(optionsPath), `options_ui.page '${manifest.options_ui.page}' が実在する`);
+
+    const bgPath = path.join(ROOT_DIR, manifest.background.service_worker);
+    assert(fs.existsSync(bgPath), `background service_worker '${manifest.background.service_worker}' が実在する`);
+  });
+
+  // =============================================================================
+  // 2. 設定UI & トグルキー整合性テスト
+  // =============================================================================
+  console.log('\n--- 2. 設定UI & トグルキー整合性 ---');
+
+  const popupHtml = fs.readFileSync(path.join(ROOT_DIR, 'popup.html'), 'utf8');
+  const optionsHtml = fs.readFileSync(path.join(ROOT_DIR, 'options.html'), 'utf8');
+  const popupJs = fs.readFileSync(path.join(ROOT_DIR, 'js', 'popup.js'), 'utf8');
+  const optionsJs = fs.readFileSync(path.join(ROOT_DIR, 'js', 'options.js'), 'utf8');
+  const utilsJs = fs.readFileSync(path.join(ROOT_DIR, 'js', 'utils.js'), 'utf8');
+
+  // popup.html のトグルID・セレクトIDを抽出
+  const popupDom = new JSDOM(popupHtml);
+  const popupDoc = popupDom.window.document;
+  const popupToggles = Array.from(popupDoc.querySelectorAll('input[type="checkbox"][id^="feature-"]')).map(el => el.id.replace('feature-', ''));
+  const popupSelects = Array.from(popupDoc.querySelectorAll('select[id^="feature-"]')).map(el => el.id.replace('feature-', ''));
+
+  // options.html のトグルID・セレクトIDを抽出
+  const optionsDom = new JSDOM(optionsHtml);
+  const optionsDoc = optionsDom.window.document;
+  const optionsToggles = Array.from(optionsDoc.querySelectorAll('input[type="checkbox"][id^="feature-"]')).map(el => el.id.replace('feature-', ''));
+  const optionsSelects = Array.from(optionsDoc.querySelectorAll('select[id^="feature-"]')).map(el => el.id.replace('feature-', ''));
+
+  runTest('popup.html と options.html のトグル設定項目が完全一致すること', () => {
+    assert.deepStrictEqual(popupToggles.sort(), optionsToggles.sort(), 'popup と options の checkbox 設定キーが一致する');
+    assert.deepStrictEqual(popupSelects.sort(), optionsSelects.sort(), 'popup と options の select 設定キーが一致する');
+  });
+
+  runTest('popup.html が 2段グリッド (settings-grid) 構造を採用していること', () => {
+    const grids = popupDoc.querySelectorAll('.settings-grid');
+    assert(grids.length >= 2, 'popup.html に settings-grid が2セクション以上存在する');
+  });
+
+  runTest('options.html に定義語カラー設定UI（ピッカー・スウォッチ・プレビュー）が存在すること', () => {
+    const colorPicker = optionsDoc.getElementById('def-color-picker');
+    assert(colorPicker, 'options.html に #def-color-picker が存在する');
+    assert.strictEqual(colorPicker.type, 'color', '#def-color-picker は input[type=color] である');
+    const swatches = optionsDoc.querySelectorAll('.def-color-swatch');
+    assert(swatches.length >= 5, 'options.html に 5個以上のカラースウォッチが存在する');
+    const preview = optionsDoc.getElementById('def-color-preview-sample');
+    assert(preview, 'options.html に #def-color-preview-sample が存在する');
+  });
+
+  // utils.js から ext.settings を抽出
+  const settingsMatch = utilsJs.match(/ext\.settings\s*=\s*\{([\s\S]*?)\};/);
+  assert(settingsMatch, 'utils.js に ext.settings が定義されている');
+  const utilsSettingsKeys = [];
+  settingsMatch[1].split('\n').forEach(line => {
+    const m = line.match(/^\s*([a-zA-Z0-9_]+)\s*:/);
+    if (m) utilsSettingsKeys.push(m[1]);
+  });
+
+  runTest('utils.js の ext.settings が全設定項目（トグル＋セレクト＋definitionColor）を網羅していること', () => {
+    const allExpectedKeys = [...popupToggles, ...popupSelects, 'definitionColor'].sort();
+    assert.deepStrictEqual(utilsSettingsKeys.sort(), allExpectedKeys, 'utils.js の設定キーと期待設定キーが完全一致する');
+    assert(utilsJs.includes("definitionColor: '#6a4b8c'"), 'デフォルト定義語カラーが #6a4b8c である');
+  });
+
+  runTest('popup.js と options.js の defaultSettings が一致していること', () => {
+    const extractDefaultSettings = (jsCode) => {
+      const match = jsCode.match(/const\s+defaultSettings\s*=\s*\{([\s\S]*?)\};/);
+      assert(match, 'defaultSettings が定義されている');
+      const keys = [];
+      match[1].split('\n').forEach(line => {
+        const m = line.match(/^\s*([a-zA-Z0-9_]+)\s*:/);
+        if (m) keys.push(m[1]);
+      });
+      return keys.sort();
+    };
+
+    const popupKeys = extractDefaultSettings(popupJs);
+    const optionsKeys = extractDefaultSettings(optionsJs);
+    assert.deepStrictEqual(popupKeys, optionsKeys, 'popup.js と options.js の defaultSettings キーが完全一致する');
+    assert.deepStrictEqual(popupKeys, utilsSettingsKeys.sort(), 'defaultSettings と utils.js ext.settings が完全一致する');
+  });
+
+  runTest('初回インストール時デフォルト設定値の厳格検証 (printLayout: false, highlightControl: subtle, 読書環境: default, 他: true)', () => {
+    const utilsSettings = new Function(`return {${settingsMatch[1]}};`)();
+
+    const parseSettings = (jsCode) => {
+      const match = jsCode.match(/const\s+defaultSettings\s*=\s*(\{[\s\S]*?\});/);
+      assert(match, 'defaultSettings オブジェクトが抽出できること');
+      return new Function(`return ${match[1]};`)();
+    };
+
+    const popupSettings = parseSettings(popupJs);
+    const optionsSettings = parseSettings(optionsJs);
+
+    // 3者ですべてのキーと値が完全一致すること
+    assert.deepStrictEqual(popupSettings, optionsSettings, 'popup.js と options.js のデフォルト値が完全一致すること');
+    assert.deepStrictEqual(popupSettings, utilsSettings, 'popup.js と utils.js のデフォルト値が完全一致すること');
+
+    // ユーザー指定要件の個別検証
+    assert.strictEqual(popupSettings.printLayout, false, 'printLayout は false (OFF) であること');
+    assert.strictEqual(popupSettings.highlightControl, 'subtle', 'highlightControl は subtle (目立たなくする) であること');
+    assert.strictEqual(popupSettings.fontSize, 'default', 'fontSize は default であること');
+    assert.strictEqual(popupSettings.lineHeight, 'default', 'lineHeight は default であること');
+    assert.strictEqual(popupSettings.fontFamily, 'default', 'fontFamily は default であること');
+    assert.strictEqual(popupSettings.definitionColor, '#6a4b8c', 'definitionColor は #6a4b8c であること');
+
+    const booleanTrueKeys = [
+      'global', 'popup', 'definition', 'externalLaw', 'dim',
+      'conjunction', 'horizontal', 'halfToFull', 'indentCorrection',
+      'jump', 'toc', 'relatedReiki'
+    ];
+    for (const key of booleanTrueKeys) {
+      assert.strictEqual(popupSettings[key], true, `${key} は true (ON) であること`);
+    }
+
+    // HTML初期状態の selected 属性検証
+    const popupHighlightSelect = popupDoc.getElementById('feature-highlightControl');
+    const popupSelectedOpt = popupHighlightSelect.querySelector('option[selected]');
+    assert(popupSelectedOpt && popupSelectedOpt.value === 'subtle', 'popup.html の selected option が subtle であること');
+
+    const optionsHighlightSelect = optionsDoc.getElementById('feature-highlightControl');
+    const optionsSelectedOpt = optionsHighlightSelect.querySelector('option[selected]');
+    assert(optionsSelectedOpt && optionsSelectedOpt.value === 'subtle', 'options.html の selected option が subtle であること');
+  });
+
+  await runAsyncTest('popup.js のストレージ保存・メッセージ通知シミュレーション', async () => {
+    let savedStorage = null;
+    const sentMessages = [];
+
+    const dom = new JSDOM(popupHtml, {
+      runScripts: 'dangerously',
+      beforeParse(window) {
+        window.chrome = {
+          storage: {
+            sync: {
+              get: async () => ({ egovSettings: { global: true, conjunction: true } }),
+              set: async (obj) => { savedStorage = obj; }
+            }
+          },
+          tabs: {
+            query: async () => [{ id: 10, url: 'https://jorei.slis.doshisha.ac.jp/detail/123' }],
+            sendMessage: async (tabId, msg) => { sentMessages.push({ tabId, msg }); }
+          },
+          runtime: { openOptionsPage: () => {} }
+        };
+      }
+    });
+
+    const window = dom.window;
+    const document = window.document;
+
+    // popup.js を実行
+    window.eval(popupJs);
+
+    await new Promise(r => setTimeout(r, 40));
+
+    // トグルを切り替えてみる
+    const conjToggle = document.getElementById('feature-conjunction');
+    assert(conjToggle, '#feature-conjunction が存在する');
+    conjToggle.checked = false;
+    conjToggle.dispatchEvent(new window.Event('change'));
+
+    await new Promise(r => setTimeout(r, 40));
+
+    assert(savedStorage && savedStorage.egovSettings, 'chrome.storage.sync.set が呼ばれた');
+    assert.strictEqual(savedStorage.egovSettings.conjunction, false, 'conjunction が false で保存された');
+    assert.strictEqual(sentMessages.length, 1, 'タブにメッセージが送信された');
+    assert.strictEqual(sentMessages[0].msg.type, 'SETTINGS_CHANGED', 'メッセージ種別が SETTINGS_CHANGED である');
+    assert.strictEqual(sentMessages[0].msg.settings.conjunction, false, '送信メッセージの conjunction が false である');
+  });
+
+  // =============================================================================
+  // 3. 印刷スタイル (@media print) 検証
+  // =============================================================================
+  console.log('\n--- 3. 印刷スタイル (@media print) ---');
+
+  const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'css', 'style.css'), 'utf8');
+
+  runTest('印刷メディアクエリと拡張機能UIの非表示ルール', () => {
+    assert(styleCss.includes('@media print'), 'css/style.css に @media print が存在する');
+    assert(styleCss.includes('#egov-ext-status-badge'), 'ステータスバッジの印刷時非表示指定が存在する');
+    assert(styleCss.includes('.egov-ext-definition-sidebar'), '定義語サイドバーの印刷時非表示指定が存在する');
+    assert(styleCss.includes('display: none !important'), 'display: none !important が適用されている');
+  });
+
+  // =============================================================================
+  // 4. 配布ZIPパッケージ健全性検証（ZIPが存在する場合）
+  // =============================================================================
+  console.log('\n--- 4. 配布ZIPパッケージ健全性 ---');
+
+  const zipPath = path.join(ROOT_DIR, 'jorei-layout-changes.zip');
+  if (fs.existsSync(zipPath)) {
+    runTest('配布パッケージ jorei-layout-changes.zip のサイズ確認', () => {
+      const stats = fs.statSync(zipPath);
+      assert(stats.size > 20000, `ZIPサイズが妥当である (${Math.round(stats.size / 1024)} KB)`);
+      assert(stats.size < 5000000, `ZIPサイズが過大でない (${Math.round(stats.size / 1024)} KB)`);
+    });
+
+    runTest('manifest.json に記載されたすべてのファイルがZIPに含まれていること', () => {
+      const zipFileList = execSync(`unzip -l "${zipPath}"`, { encoding: 'utf8' });
+
+      const requiredFiles = [
+        'manifest.json',
+        'popup.html',
+        'options.html',
+        'icons/icon16.png',
+        'icons/icon48.png',
+        'icons/icon128.png',
+        'css/style.css',
+        'css/popup.css',
+        'css/options.css',
+        'js/popup.js',
+        'js/options.js',
+        'js/background.js'
+      ];
+
+      manifest.content_scripts.forEach(cs => {
+        cs.js.forEach(f => requiredFiles.push(f));
+        cs.css.forEach(f => requiredFiles.push(f));
+      });
+
+      requiredFiles.forEach(file => {
+        assert(zipFileList.includes(file), `ZIP内に必須ファイル '${file}' が存在する`);
+      });
+    });
+
+    runTest('不要な開発用ファイルがZIPアーカイブに混入していないこと', () => {
+      const zipFileList = execSync(`unzip -l "${zipPath}"`, { encoding: 'utf8' });
+      const forbiddenPatterns = [
+        'node_modules',
+        '.git',
+        '.agents',
+        'tests/',
+        'package.json',
+        'package-lock.json',
+        'scripts/',
+        'CHROMEWEBSTORE.md'
+      ];
+
+      forbiddenPatterns.forEach(pat => {
+        assert(!zipFileList.includes(pat), `ZIP内に不要開発用パス '${pat}' が混入していないこと`);
+      });
+    });
+  } else {
+    console.log('  ⚠ jorei-layout-changes.zip が未生成のためZIP検証はスキップ（ビルド後に検証）');
+  }
+
+  console.log(`\n======================================================`);
+  console.log(`全総合健全性テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
+  console.log(`======================================================\n`);
+}
+
+main().catch(err => {
+  console.error('Fatal integrity test error:', err);
+  process.exit(1);
+});

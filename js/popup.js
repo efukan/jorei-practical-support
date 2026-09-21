@@ -1,0 +1,134 @@
+/**
+ * popup.js
+ * 
+ * 【役割】
+ * このファイルは、拡張機能のアイコンをクリックして表示される「ポップアップ画面」の
+ * 裏側で動くスクリプトです。ユーザーがスイッチを切り替えた時の動きや、設定の保存を担います。
+ */
+document.addEventListener('DOMContentLoaded', async () => {
+  const toggles = {
+    global: document.getElementById('feature-global'),
+    popup: document.getElementById('feature-popup'),
+    definition: document.getElementById('feature-definition'),
+    externalLaw: document.getElementById('feature-externalLaw'),
+    relatedReiki: document.getElementById('feature-relatedReiki'),
+    dim: document.getElementById('feature-dim'),
+    conjunction: document.getElementById('feature-conjunction'),
+    horizontal: document.getElementById('feature-horizontal'),
+    halfToFull: document.getElementById('feature-halfToFull'),
+    printLayout: document.getElementById('feature-printLayout'),
+    indentCorrection: document.getElementById('feature-indentCorrection'),
+    jump: document.getElementById('feature-jump'),
+    toc: document.getElementById('feature-toc')
+  };
+
+  const defaultSettings = {
+    global: true,
+    popup: true,
+    definition: true,
+    externalLaw: true,
+    relatedReiki: true,
+    dim: true,
+    conjunction: true,
+    horizontal: true,
+    halfToFull: true,
+    highlightControl: 'subtle',
+    printLayout: false,
+    indentCorrection: true,
+    definitionColor: '#6a4b8c',
+    jump: true,
+    toc: true,
+    fontSize: 'default',
+    lineHeight: 'default',
+    fontFamily: 'default'
+  };
+  
+  let settings = defaultSettings;
+  try {
+    const result = await chrome.storage.sync.get('egovSettings');
+    if (result && result.egovSettings) {
+      settings = { ...defaultSettings, ...result.egovSettings };
+    }
+  } catch (e) {
+    console.error("Jorei Pro Popup: Storage retrieval failed, utilizing default values:", e);
+  }
+
+  // Sync state to UI
+  for (const key in toggles) {
+    if (settings[key] !== undefined && toggles[key]) {
+      toggles[key].checked = settings[key];
+    }
+  }
+
+  const selects = {
+    highlightControl: document.getElementById('feature-highlightControl'),
+    fontSize: document.getElementById('feature-fontSize'),
+    lineHeight: document.getElementById('feature-lineHeight'),
+    fontFamily: document.getElementById('feature-fontFamily')
+  };
+
+  for (const key in selects) {
+    if (selects[key] && settings[key] !== undefined) {
+      selects[key].value = settings[key];
+    }
+  }
+
+  function updateGlobalState() {
+    if (toggles.global && toggles.global.checked) {
+      document.body.classList.remove('global-off');
+    } else {
+      document.body.classList.add('global-off');
+    }
+  }
+
+  updateGlobalState();
+
+  // Handle changes for toggles
+  for (const key in toggles) {
+    if (toggles[key]) {
+      toggles[key].addEventListener('change', async (e) => {
+        settings[key] = e.target.checked;
+        await chrome.storage.sync.set({ egovSettings: settings });
+        
+        if (key === 'global') {
+          updateGlobalState();
+        }
+
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tabs.length > 0) {
+          const isJoreiTab = !tabs[0].url || tabs[0].url.includes('jorei.slis.doshisha.ac.jp');
+          if (isJoreiTab) {
+            chrome.tabs.sendMessage(tabs[0].id, { type: 'SETTINGS_CHANGED', settings }).catch(() => {});
+          }
+        }
+      });
+    }
+  }
+
+  // Handle changes for dropdowns
+  for (const key in selects) {
+    if (selects[key]) {
+      selects[key].addEventListener('change', async (e) => {
+        settings[key] = e.target.value;
+        await chrome.storage.sync.set({ egovSettings: settings });
+
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tabs.length > 0) {
+          const isJoreiTab = !tabs[0].url || tabs[0].url.includes('jorei.slis.doshisha.ac.jp');
+          if (isJoreiTab) {
+            chrome.tabs.sendMessage(tabs[0].id, { type: 'SETTINGS_CHANGED', settings }).catch(() => {});
+          }
+        }
+      });
+    }
+  }
+
+  // 詳細設定ページを開くボタンのバインド
+  const openOptionsBtn = document.getElementById('open-options');
+  if (openOptionsBtn) {
+    openOptionsBtn.addEventListener('click', () => {
+      chrome.runtime.openOptionsPage();
+    });
+  }
+
+});

@@ -1,0 +1,23 @@
+{
+  "name": "jorei-layout-changes",
+  "version": "1.3.2",
+  "description": "条例Webアーカイブデータベースで条例を読むときの、行き来を減らします。参照条文・定義語・引用された国の法令・別の例規は、マウスを乗せるとその場に開きます。字下げの補正、括弧書きの薄字化、接続詞の色分け、条文ジャンプも。",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node tests/test_extension_integrity.js && node tests/smoke_content_scripts.js && node tests/test_conversions.js",
+    "package": "rm -f jorei-layout-changes.zip && zip -r jorei-layout-changes.zip . -x \"*.git*\" \"*node_modules*\" \"*.DS_Store*\" \"*.agents*\" \"*tests*\" \"*scripts*\" \"*assets*\" \"*.zip*\" \"CLAUDE.md\" \"README.md\" \"CHROMEWEBSTORE.md\" \"PRIVACY.md\" \".claudeignore\" \"package.json\" \"package-lock.json\" \"icons/icon360*\" \"icons/icon_old.svg\"",
+    "generate-icons": "node scripts/generate_icons.js",
+    "generate-promo": "node scripts/generate_promo.js"
+  },
+  "keywords": [],
+  "author": "efukan",
+  "license": "MIT",
+  "type": "commonjs",
+  "devDependencies": {
+    "jsdom": "^30.0.1",
+    "sharp": "^0.35.2"
+  }
+}

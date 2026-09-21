@@ -1,0 +1,434 @@
+/* Material 3 Light Theme - Popup Styles */
+:root {
+  --md-sys-color-background: #F8F9FA;
+  --md-sys-color-surface: #FFFFFF;
+  --md-sys-color-surface-hover: #F1F3F4;
+  --md-sys-color-primary: #195872; /* 条例DBシアンブルー */
+  --md-sys-color-primary-hover: #124357;
+  --md-sys-color-on-primary: #FFFFFF;
+  --md-sys-color-outline: #E0E0E0;
+  --md-sys-color-outline-hover: #C5C6C9;
+  --md-sys-color-text-main: #1F1F1F;
+  --md-sys-color-text-muted: #5F6368;
+
+  /* OS標準フォントのみで構成する（外部フォントを読み込まないためのスタック） */
+  --egov-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans",
+                    "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", Roboto, sans-serif;
+}
+
+body {
+  font-family: var(--egov-font-sans);
+  margin: 0;
+  padding: 12px;
+  width: 380px;
+  background-color: var(--md-sys-color-background);
+  color: var(--md-sys-color-text-main);
+  -webkit-font-smoothing: antialiased;
+  box-sizing: border-box;
+}
+
+body * {
+  box-sizing: border-box;
+}
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ヘッダー */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--md-sys-color-outline);
+}
+
+.logo-area {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo-icon {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: transparent;
+}
+
+.logo-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.header-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header h1 {
+  margin: 0;
+  font-family: var(--egov-font-sans);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--md-sys-color-text-main);
+  letter-spacing: -0.3px;
+}
+
+.version-tag {
+  font-family: var(--egov-font-sans);
+  background-color: rgba(25, 88, 114, 0.08);
+  color: var(--md-sys-color-primary);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+}
+
+/* 一括有効化カード */
+.global-card {
+  background-color: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.global-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.global-card .card-icon-container {
+  background-color: rgba(25, 88, 114, 0.08);
+  color: var(--md-sys-color-primary);
+  border: none;
+}
+
+.global-card .label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--md-sys-color-text-main);
+}
+
+/* セクション */
+.section-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.section-title {
+  font-family: var(--egov-font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--md-sys-color-text-muted);
+  margin: 2px 0 2px 2px;
+  letter-spacing: 0.2px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+/* 各機能のカード */
+.setting-card {
+  background-color: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 8px;
+  padding: 4px 8px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.setting-card--full {
+  grid-column: 1 / -1;
+}
+
+.setting-card:hover {
+  background-color: var(--md-sys-color-surface-hover);
+  border-color: var(--md-sys-color-outline-hover);
+}
+
+.card-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  flex-grow: 1;
+}
+
+.card-icon-container {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.02);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-sys-color-text-muted);
+  flex-shrink: 0;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.setting-card:hover .card-icon-container {
+  color: var(--md-sys-color-primary);
+  background-color: rgba(25, 88, 114, 0.06);
+}
+
+.card-icon-container svg {
+  width: 13px;
+  height: 13px;
+}
+
+.setting-card .label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--md-sys-color-text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* カスタム・スイッチ (極小版 32px x 18px - Material 3 準拠) */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #E1E2E5;
+  border: 1.5px solid #75777A;
+  transition: background-color 0.2s, border-color 0.2s;
+  border-radius: 100px;
+}
+
+.slider::before {
+  position: absolute;
+  content: "";
+  height: 9px;
+  width: 9px;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  background-color: #75777A;
+  transition: left 0.2s cubic-bezier(0.2, 0, 0, 1),
+              width 0.2s cubic-bezier(0.2, 0, 0, 1),
+              height 0.2s cubic-bezier(0.2, 0, 0, 1),
+              background-color 0.2s,
+              background-image 0.2s,
+              box-shadow 0.2s;
+  border-radius: 50%;
+}
+
+/* 有効（ON）時のスタイル */
+.switch input:checked + .slider {
+  background-color: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+}
+
+.switch input:checked + .slider::before {
+  height: 13px;
+  width: 13px;
+  left: 14px;
+  background-color: var(--md-sys-color-on-primary);
+  /* M3仕様のチェックマークを表示 */
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23195872" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>');
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 8px 8px;
+}
+
+/* 押下（アクティブ）時の挙動 (M3つまみストレッチ) */
+.switch input:active + .slider::before {
+  width: 11px;
+}
+.switch input:checked:active + .slider::before {
+  width: 11px;
+  left: 16px;
+}
+
+/* ホバー時のM3状態レイヤー（影） */
+.switch:hover .slider::before {
+  box-shadow: 0 0 0 3px rgba(117, 119, 122, 0.16);
+}
+
+.switch input:checked:hover + .slider::before {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.24);
+}
+
+/* 詳細設定ページへの遷移ボタン */
+.options-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+  background-color: rgba(25, 88, 114, 0.05);
+  border: 1px solid rgba(25, 88, 114, 0.12);
+  color: var(--md-sys-color-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+  margin-top: 2px;
+}
+
+.options-btn:hover {
+  background-color: rgba(25, 88, 114, 0.1);
+  border-color: rgba(25, 88, 114, 0.2);
+}
+
+.options-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* スタイリッシュ・セレクトボックス (Styled Select Menu) */
+.styled-select {
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--md-sys-color-text-main);
+  background-color: var(--md-sys-color-surface);
+  border: 1.5px solid var(--md-sys-color-outline);
+  border-radius: 6px;
+  padding: 3px 18px 3px 6px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%235F6368" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>');
+  background-repeat: no-repeat;
+  background-position: right 5px center;
+  background-size: 9px 9px;
+}
+
+.styled-select:hover {
+  border-color: var(--md-sys-color-outline-hover);
+}
+
+.styled-select:focus {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: 0 0 0 3px rgba(25, 88, 114, 0.15);
+}
+
+/* グローバル無効化時の設定カードの遮断 */
+body.global-off .setting-card {
+  opacity: 0.45;
+  pointer-events: none;
+  background-color: rgba(0, 0, 0, 0.01);
+  border-color: rgba(0, 0, 0, 0.05);
+}
+
+/* ----- ダークモード対応 -----
+ *
+ * 配色は :root のカスタムプロパティに集約されているため、変数の差し替えで大半が切り替わる。
+ * 変数化されていない箇所（トグルのオフ状態、微量のオーバーレイ、データURIで埋め込んだ
+ * SVGアイコン）のみ個別に上書きする。
+ * ※ 条例ページ上のホバーポップアップは、サイト自体がライトテーマ固定のため対象外。
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --md-sys-color-background: #1B1C1E;
+    --md-sys-color-surface: #26282B;
+    --md-sys-color-surface-hover: #303236;
+    --md-sys-color-primary: #7FC6E0; /* 暗い背景でコントラストを確保した明るいシアンブルー */
+    --md-sys-color-primary-hover: #A3D8EC;
+    --md-sys-color-on-primary: #06222E;
+    --md-sys-color-outline: #3C3F43;
+    --md-sys-color-outline-hover: #55595E;
+    --md-sys-color-text-main: #E4E6E8;
+    --md-sys-color-text-muted: #A3A8AD;
+  }
+
+  /* テーマカラーの微量オーバーレイは、明色テーマ用の濃度では暗い背景で沈むため引き上げる */
+  .version-tag,
+  .global-card .card-icon-container {
+    background-color: rgba(127, 198, 224, 0.14);
+  }
+  .setting-card:hover .card-icon-container {
+    background-color: rgba(127, 198, 224, 0.12);
+  }
+  .options-btn {
+    background-color: rgba(127, 198, 224, 0.10);
+    border-color: rgba(127, 198, 224, 0.22);
+  }
+  .options-btn:hover {
+    background-color: rgba(127, 198, 224, 0.18);
+    border-color: rgba(127, 198, 224, 0.34);
+  }
+
+  /* 明色前提で黒を薄く重ねていた箇所を、暗色向けに白の重ねへ反転する */
+  .card-icon-container {
+    background-color: rgba(255, 255, 255, 0.05);
+  }
+  body.global-off .setting-card {
+    background-color: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  /* トグルのオフ状態 */
+  .slider {
+    background-color: #45484C;
+    border-color: #8A8D91;
+  }
+  .slider::before {
+    background-color: #C9CCD0;
+  }
+  .switch:hover .slider::before {
+    box-shadow: 0 0 0 4px rgba(201, 204, 208, 0.16);
+  }
+  .switch input:checked:hover + .slider::before {
+    box-shadow: 0 0 0 4px rgba(6, 34, 46, 0.28);
+  }
+
+  /* データURIのため currentColor が効かないSVGアイコンを、暗色テーマ用に差し替える。
+     ONのつまみは on-primary（濃紺）なので、チェックは明色にしないと沈んで見えなくなる */
+  .switch input:checked + .slider::before {
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%237FC6E0" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>');
+  }
+  .styled-select {
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23A3A8AD" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>');
+  }
+  .styled-select:focus {
+    box-shadow: 0 0 0 3px rgba(127, 198, 224, 0.22);
+  }
+}

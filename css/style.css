@@ -1,0 +1,1629 @@
+/* ============================================================
+   条例Webアーカイブひもとき
+   (jorei.slis.doshisha.ac.jp の画面上で適用されるCSS)
+   ============================================================ */
+
+/* ----- 0. グローバル変数 & タイポグラフィ基盤 ----- */
+:root {
+  --egov-font-family: inherit;
+  --egov-font-size: inherit;
+  --egov-line-height: inherit;
+  --egov-scroll-margin-top: 70px;
+  --egov-local-law-color: #1d4ed8;
+  --egov-local-law-color-hover: #1e40af;
+}
+
+/* 読書環境カスタマイズ: 条例本文コンテナへの適用 */
+#primaryInner2,
+#primary,
+.reiki-detail #content,
+.reiki-detail .LawBody {
+  font-family: var(--egov-font-family, inherit) !important;
+  font-size: var(--egov-font-size, inherit) !important;
+  line-height: var(--egov-line-height, inherit) !important;
+  font-feature-settings: "palt" 0, "pwid" 0;
+}
+
+/* 本文内の各段落・行要素も自然に継承 */
+#primaryInner2 p,
+#primaryInner2 div,
+.reiki-detail #content p,
+.reiki-detail #content div,
+.reiki-detail .LawBody p,
+.reiki-detail .LawBody div {
+  font-family: inherit !important;
+  line-height: inherit !important;
+}
+
+/* 条文ジャンプ着地点のスクロールマージン（固定ヘッダー・ジャンプバー被り防止） */
+div[id^="l"],
+p[id^="l"],
+div[id^="h:"],
+.jorei-article,
+.egov-jump-flash {
+  scroll-margin-top: var(--egov-scroll-margin-top, 70px) !important;
+}
+
+/* ----- 1. ホバーポップアップ共通基盤 (Hover Popup Base) -----
+ *
+ * 参照条文プレビューと定義語ホバー辞書は、中身が違うだけで見た目と挙動は共通。
+ * 基底クラス .egov-ext-popup に集約し、差分のみモディファイアで上書きする。
+ *
+ * 対象サイト（条例DB）はライトテーマ固定のため、白いページ上で浮いてしまう
+ * prefers-color-scheme によるダークモード切替は行わない。将来テーマが追加された
+ * 場合に備え、色はカスタムプロパティとして切り出してある。
+ */
+.egov-ext-popup {
+  --egov-popup-bg: rgba(255, 255, 255, 0.97);
+  --egov-popup-border: rgba(0, 0, 0, 0.08);
+  --egov-popup-text: #2b2f33;
+  --egov-popup-accent: #6a4b8c; /* 定義語ハイライトと共通のテーマカラー */
+  /* 矢印（caret）のポップアップ左端からの位置。utils.js の positionPopup が実測値で上書きする */
+  --egov-popup-caret: 24px;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid var(--egov-popup-border);
+  border-radius: 10px;
+  background: var(--egov-popup-bg);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  /* 接地感を出す近距離の影と、浮遊感を出す遠距離の影を重ねる */
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06),
+              0 8px 24px -6px rgba(0, 0, 0, 0.18);
+  color: var(--egov-popup-text);
+  font-size: 13.5px;
+  line-height: 1.6;
+  max-width: 420px;
+
+  /* 非表示時はヒットテストの対象から外し、下のリンクを妨げないようにする */
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px) scale(0.98);
+  transform-origin: top center;
+  transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 上方向へフリップした場合は、拡大の起点も下辺に合わせる */
+.egov-ext-popup[data-placement="top"] {
+  transform: translateY(4px) scale(0.98);
+  transform-origin: bottom center;
+}
+
+.egov-ext-popup.visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  /* 表示中はポップアップ内のスクロールとテキスト選択を可能にする */
+  pointer-events: auto;
+}
+
+/*
+  positionPopup がサイズを実測する間だけ付与されるクラス。
+  トランジションを無効化したうえで不可視のまま配置し、計測を1回のリフローで済ませる。
+*/
+.egov-ext-popup.measuring {
+  visibility: hidden;
+  transition: none !important;
+}
+
+/*
+  スクロール領域は内側のラッパーが担う。
+  矢印（caret）は疑似要素でポップアップの外側に描かれるため、
+  .egov-ext-popup 自身に overflow を持たせると切り取られてしまう。
+*/
+.egov-ext-popup__scroll {
+  max-height: 312px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 吹き出しの矢印（caret）。枠線用と塗り用の三角形を1pxずらして重ねる */
+.egov-ext-popup::before,
+.egov-ext-popup::after {
+  content: "";
+  position: absolute;
+  left: var(--egov-popup-caret);
+  width: 0;
+  height: 0;
+  border-style: solid;
+  transform: translateX(-50%);
+}
+
+.egov-ext-popup[data-placement="bottom"]::before {
+  top: -8px;
+  border-width: 0 8px 8px 8px;
+  border-color: transparent transparent var(--egov-popup-border) transparent;
+}
+.egov-ext-popup[data-placement="bottom"]::after {
+  top: -7px;
+  border-width: 0 7px 7px 7px;
+  border-color: transparent transparent var(--egov-popup-bg) transparent;
+}
+
+.egov-ext-popup[data-placement="top"]::before {
+  bottom: -8px;
+  border-width: 8px 8px 0 8px;
+  border-color: var(--egov-popup-border) transparent transparent transparent;
+}
+.egov-ext-popup[data-placement="top"]::after {
+  bottom: -7px;
+  border-width: 7px 7px 0 7px;
+  border-color: var(--egov-popup-bg) transparent transparent transparent;
+}
+
+/* 重なった場合は定義語ホバー辞書を参照条文・例規プレビューより前面に出す */
+.egov-ext-popup--reference { z-index: 9999; }
+.egov-ext-popup--law-preview { z-index: 9999; }
+.egov-ext-popup--related-reiki { z-index: 9999; }
+.egov-ext-popup--definition { z-index: 10000; }
+
+/* OSの「視差効果を減らす」設定を尊重し、動きのある演出を無効化する */
+@media (prefers-reduced-motion: reduce) {
+  .egov-ext-popup {
+    transform: none !important;
+    transition: opacity 0.01s linear !important;
+  }
+}
+
+/* ----- 1b. 参照条文プレビュー固有 (Reference Popup) ----- */
+
+/* Tooltip Layout Normalization */
+.egov-ext-tooltip * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+.egov-ext-tooltip ._div_ParagraphSentence,
+.egov-ext-tooltip .ParagraphSentence,
+.egov-ext-tooltip ._div_ItemSentence,
+.egov-ext-tooltip .ItemSentence {
+  padding-bottom: 6px !important;
+}
+.egov-ext-tooltip ._div_ArticleCaption,
+.egov-ext-tooltip .ArticleCaption {
+  font-weight: bold;
+  padding-bottom: 4px !important;
+}
+
+/* Forces titles and first paragraphs to render as inline text rather than blocks */
+.egov-ext-tooltip .egov-ext-inline {
+  display: inline !important;
+}
+
+/* ----- 2. 括弧書きの薄字化 (Dim Parentheses) ----- */
+body.egov-ext-dim-active .egov-ext-dimmed-text {
+  color: #838A97 !important; /* 変更前後の中間の明るさのグレー */
+}
+
+/* リンク内の薄字化テキストが青色に引っ張られないようにする */
+body.egov-ext-dim-active a .egov-ext-dimmed-text,
+body.egov-ext-dim-active a.egov-ext-dimmed-text {
+  color: inherit !important;
+}
+
+/* 
+  カッコ記号（（ や ））自体のスタイル。
+  虹色カッコ機能（Rainbow Brackets）により、入れ子の深さ（レベル）に応じて背景と文字色を変えます。
+*/
+.egov-ext-bracket {
+  font-weight: bold !important;
+  border-radius: 2px !important;
+}
+
+/* レベル1: ディープクリムゾン（赤、一番外側のカッコ - 非常に高いコントラストで視認性抜群） */
+.egov-ext-bracket-level-1 {
+  color: #b91c1c !important; 
+  background-color: rgba(185, 28, 28, 0.08) !important;
+}
+
+/* レベル2: フォレストグリーン（緑、二重カッコ） */
+.egov-ext-bracket-level-2 {
+  color: #15803d !important; 
+  background-color: rgba(21, 128, 61, 0.08) !important;
+}
+
+/* レベル3: ダークアンバー（琥珀色/茶、三重カッコ - 1段目の赤・2段目の緑と明確に区別可能） */
+.egov-ext-bracket-level-3 {
+  color: #b45309 !important; 
+  background-color: rgba(180, 83, 9, 0.08) !important;
+}
+
+/* レベル4: ロイヤルブルー（青、四重カッコ - 深い階層のみで出現するため画面全体の青さを損ないません） */
+.egov-ext-bracket-level-4 {
+  color: #1d4ed8 !important; 
+  background-color: rgba(29, 78, 216, 0.08) !important;
+}
+
+/* レベル5: ディープパープル（紫、五重カッコ） */
+.egov-ext-bracket-level-5 {
+  color: #6d28d9 !important; 
+  background-color: rgba(109, 40, 217, 0.08) !important;
+}
+
+/* ----- 3. ヘッダーコンテナ (Header Container for Status Badge) ----- */
+.egov-ext-header-container {
+  position: fixed !important;
+  bottom: 20px !important; 
+  right: 20px !important; 
+  z-index: 2147483647 !important; /* 最前面へ */
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  pointer-events: none !important;
+}
+
+/* ----- 3b. ステータスバッジ (Status Badge) ----- */
+.egov-ext-status-badge {
+  background: var(--md-sys-color-primary, #195872) !important;
+  background-color: var(--md-sys-color-primary, #195872) !important;
+  opacity: 0.95 !important;
+  color: white !important;
+  padding: 4px 12px !important;
+  border-radius: 16px !important;
+  font-size: 12px !important;
+  font-weight: bold !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  pointer-events: auto !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2) !important;
+  backdrop-filter: blur(4px) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  height: 28px !important; /* 条文ジャンプ検索ボックスと同じ高さに揃える */
+  box-sizing: border-box !important;
+}
+
+/* ----- 4. 定義語ホバー辞書＆ハイライト (Defined Terms Highlight & Tooltip) ----- */
+
+/* 定義語のカラーパレットCSS変数（デフォルト: 落ち着いた深紫 #6a4b8c） */
+:root {
+  --egov-def-color: #6a4b8c;
+  --egov-def-bg: transparent;
+  --egov-def-bg-hover: transparent;
+
+  /* 当該例規内参照条文のカラーパレットCSS変数（ティール青緑系 #0f766e） */
+  --egov-local-ref-color: #0f766e;
+  --egov-local-ref-bg: transparent;
+  --egov-local-ref-bg-hover: transparent;
+
+  /* 国の引用法令（e-Gov連携）のカラーパレットCSS変数（フォレスト深緑系 #166534） */
+  --egov-ref-color: #166534;
+  --egov-ref-bg: transparent;
+  --egov-ref-bg-hover: transparent;
+}
+
+/* 定義語のハイライト表示（文字色＋点線下線、背景色は透明） */
+body .egov-definition-word,
+body div .egov-definition-word,
+body span.egov-definition-word,
+.LawBody .egov-definition-word,
+.main-content .egov-definition-word {
+  color: var(--egov-def-color, #6a4b8c) !important;
+  /* border-bottom ではなく text-decoration を使うことで、行送りを押し広げず、
+     複数行にまたがる定義語でも下線が正しく折り返す */
+  text-decoration: underline dotted var(--egov-def-color, #6a4b8c) !important;
+  text-decoration-thickness: 1.5px !important;
+  text-underline-offset: 3px !important;
+  background-color: transparent !important;
+  border-radius: 2px !important;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease !important;
+  display: inline !important;
+  cursor: help !important; /* 辞書ホバーを示すヘルプカーソル */
+}
+
+body .egov-definition-word:hover,
+body div .egov-definition-word:hover,
+.LawBody .egov-definition-word:hover {
+  background-color: transparent !important;
+  color: #553874 !important; /* ホバー時に少し深めの紫色に変化 */
+  text-decoration-color: #553874 !important;
+}
+
+/* リンク内の定義語は下線や色をリンクに合わせる */
+body a .egov-definition-word,
+.LawBody a .egov-definition-word {
+  color: inherit !important;
+  text-decoration-color: currentColor !important;
+}
+
+/* 括弧書きの薄字化（dimmed-text）と定義語が入れ子になった場合でも、定義語の視認性を最優先する */
+body.egov-ext-dim-active .egov-ext-dimmed-text .egov-definition-word,
+body.egov-ext-dim-active .egov-definition-word .egov-ext-dimmed-text,
+body.egov-ext-dim-active .egov-definition-word.egov-ext-dimmed-text {
+  color: var(--egov-def-color, #6a4b8c) !important;
+  text-decoration: underline dotted var(--egov-def-color, #6a4b8c) !important;
+  background-color: transparent !important;
+}
+
+/* キーボード操作でも定義語にフォーカスできるので、フォーカスリングを明示する */
+body .egov-definition-word:focus-visible {
+  outline: 2px solid var(--egov-def-color, #6a4b8c) !important;
+  outline-offset: 2px !important;
+  background-color: transparent !important;
+}
+
+/*
+  定義語のホバーポップアップ（辞書ツールチップ）。
+  枠・影・アニメーション・位置決めはセクション1の .egov-ext-popup が担当し、
+  ここでは定義語辞書に固有の内部レイアウトのみを定義する。
+*/
+
+/* ポップアップのヘッダー（条項の出典番号）。長文をスクロールしても出典が見えるよう固定する */
+.egov-ext-definition-tooltip-header {
+  position: sticky;
+  top: 0;
+  background: var(--egov-popup-bg, #fff);
+  font-weight: bold;
+  font-size: 12px;
+  color: var(--egov-def-color, var(--egov-popup-accent, #6a4b8c));
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+  padding-bottom: 5px;
+  margin-bottom: 8px !important;
+}
+
+/* ポップアップの本文 */
+.egov-ext-definition-tooltip-body {
+  margin-top: 0 !important;
+}
+
+/* ポップアップ内部の余白・レイアウト調整 */
+.egov-ext-definition-tooltip-body * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+.egov-ext-definition-tooltip-body ._div_ParagraphSentence,
+.egov-ext-definition-tooltip-body .ParagraphSentence,
+.egov-ext-definition-tooltip-body ._div_ItemSentence,
+.egov-ext-definition-tooltip-body .ItemSentence {
+  padding-bottom: 4px !important;
+}
+
+/* 当該例規内参照リンク（自条例内リンク）のスタイル（ティール青緑系 #0f766e、背景色なし） */
+body .LawBody a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link),
+body div#primaryInner2 a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link),
+body #primaryInner a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link),
+.egov-ext-local-ref {
+  color: var(--egov-local-ref-color, #0f766e) !important;
+  text-decoration: underline dashed var(--egov-local-ref-color, #0f766e) !important;
+  text-decoration-thickness: 1.5px !important;
+  text-underline-offset: 3px !important;
+  background-color: transparent !important;
+  padding: 0 1px !important;
+  border-radius: 2px !important;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease !important;
+}
+
+body .LawBody a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link):hover,
+body div#primaryInner2 a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link):hover,
+body #primaryInner a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link):hover,
+.egov-ext-local-ref:hover {
+  background-color: transparent !important;
+  color: #0d5f58 !important;
+  text-decoration-color: #0d5f58 !important;
+}
+
+/* 自治体DBの誤リンク等でバイパスされたアンカー要素のスタイル無効化 */
+a[data-egov-bypass="true"],
+a.egov-ext-bypassed-link {
+  color: inherit !important;
+  text-decoration: none !important;
+  cursor: default !important;
+}
+
+/* ----- 5. 検索語ハイライトの制御 (Search Highlight Customization) ----- */
+
+/* 目立たなくする (subtle) - 薄イエロー背景(rgba(255, 235, 59, 0.3)) + 元の文字色 */
+body[data-highlight-control="subtle"] mark,
+body[data-highlight-control="subtle"] .highlight,
+body[data-highlight-control="subtle"] span.query,
+body[data-highlight-control="subtle"] .reiki-detail .content .query,
+body[data-highlight-control="subtle"] span[style*="background-color: yellow"],
+body[data-highlight-control="subtle"] span[style*="background-color:#ffff00"],
+body[data-highlight-control="subtle"] span[style*="background-color: rgb(255, 255, 0)"] {
+  background-color: rgba(255, 235, 59, 0.3) !important;
+  background: rgba(255, 235, 59, 0.3) !important;
+  color: inherit !important;
+}
+
+/* 完全に消す (none) - 背景透明 + 元の文字色 */
+body[data-highlight-control="none"] mark,
+body[data-highlight-control="none"] .highlight,
+body[data-highlight-control="none"] span.query,
+body[data-highlight-control="none"] .reiki-detail .content .query,
+body[data-highlight-control="none"] span[style*="background-color: yellow"],
+body[data-highlight-control="none"] span[style*="background-color:#ffff00"],
+body[data-highlight-control="none"] span[style*="background-color: rgb(255, 255, 0)"] {
+  background-color: transparent !important;
+  background: transparent !important;
+  color: inherit !important;
+}
+
+
+
+/* ----- 6. 印刷用・画面クリーン用レイアウト (Print & Clean Layout) ----- */
+
+/* 共通の非表示・リセット対象（印刷時：設定トグルON時のみ作動） */
+@media print {
+  body.egov-ext-print-layout header, 
+  body.egov-ext-print-layout apheader, 
+  body.egov-ext-print-layout .reiki-detail notice, 
+  body.egov-ext-print-layout article.message.is-danger,
+  body.egov-ext-print-layout .reiki-detail .columns .column.meta, 
+  body.egov-ext-print-layout apfooter, 
+  body.egov-ext-print-layout footer,
+  body.egov-ext-print-layout #egov-ext-status-badge,
+  body.egov-ext-print-layout .egov-ext-definition-sidebar-btn,
+  body.egov-ext-print-layout .egov-ext-definition-sidebar,
+  body.egov-ext-print-layout #egov-ext-jump-container,
+  body.egov-ext-print-layout #egov-ext-toc-section {
+    display: none !important;
+  }
+
+  body.egov-ext-print-layout .reiki-detail {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  
+  body.egov-ext-print-layout .reiki-detail .columns {
+    display: block !important;
+  }
+  
+  body.egov-ext-print-layout #content.column {
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  body.egov-ext-print-layout .reiki-detail .content {
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    font-size: 12px !important;  /* 印刷時の文字サイズをさらに小さめにして極めてコンパクトかつ美しく成形 */
+    line-height: 1.55 !important;   /* 行間も調整して読みやすさをキープ */
+  }
+}
+
+/* 画面上での「印刷用クリーンレイアウト（集中読解）」モード */
+body.egov-ext-print-layout header,
+body.egov-ext-print-layout apheader,
+body.egov-ext-print-layout .reiki-detail notice,
+body.egov-ext-print-layout article.message.is-danger,
+body.egov-ext-print-layout .reiki-detail .columns .column.meta,
+body.egov-ext-print-layout apfooter,
+body.egov-ext-print-layout footer {
+  display: none !important;
+}
+
+body.egov-ext-print-layout .reiki-detail {
+  margin: 20px auto !important;
+  padding: 0 40px !important;
+  max-width: 1280px !important; /* 画面表示時の横幅制限を緩和し、左右に余裕を持って表示 */
+  box-sizing: border-box;
+}
+
+body.egov-ext-print-layout .reiki-detail .columns {
+  display: block !important;
+}
+
+body.egov-ext-print-layout #content.column {
+  width: 100% !important;
+  padding: 0 !important;
+  margin: 0 auto !important;
+}
+
+
+/* ----- 7. 定義語一覧サイドパネル (Definition Sidebar Panel) ----- */
+
+/* フローティングボタン */
+.egov-ext-definition-sidebar-btn {
+  position: fixed;
+  right: 24px;
+  bottom: 80px; /* ステータスバッジの上部 */
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background-color: var(--md-sys-color-primary, #195872);
+  color: white;
+  border: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.egov-ext-definition-sidebar-btn:hover {
+  background-color: #124357;
+  transform: scale(1.05);
+}
+
+.egov-ext-definition-sidebar-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* ボタン上の件数バッジ */
+.egov-ext-definition-sidebar-btn .badge-count {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  background-color: #f44336;
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 2px 6px;
+  line-height: 1;
+  min-width: 14px;
+  text-align: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+
+/* サイドパネル本体 */
+.egov-ext-definition-sidebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 380px;
+  height: 100%;
+  background-color: #ffffff;
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.15);
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  color: #333333;
+}
+
+.egov-ext-definition-sidebar.open {
+  transform: translateX(0);
+}
+
+/* パネルヘッダー */
+.egov-ext-definition-sidebar-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid #e0e0e0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: #f8f9fa;
+}
+
+.egov-ext-definition-sidebar-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #195872;
+}
+
+.egov-ext-definition-sidebar-close-btn {
+  background: transparent;
+  border: none;
+  color: #666666;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: background-color 0.2s ease;
+}
+
+.egov-ext-definition-sidebar-close-btn:hover {
+  background-color: rgba(0, 0, 0, 0.05);
+  color: #333333;
+}
+
+.egov-ext-definition-sidebar-close-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* パネルボディ (スクロール可能) */
+.egov-ext-definition-sidebar-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px;
+}
+
+/* 定義リストのアコーディオン項目 */
+.egov-ext-sidebar-item {
+  margin-bottom: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  overflow: hidden;
+  background-color: #ffffff;
+}
+
+.egov-ext-sidebar-item summary {
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+  background-color: #fafbfc;
+  transition: background-color 0.2s ease;
+}
+
+.egov-ext-sidebar-item summary:hover {
+  background-color: #f1f5f9;
+}
+
+/* デフォルトの三角矢印を隠す (WebKit用) */
+.egov-ext-sidebar-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.egov-ext-sidebar-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: #1a202c;
+}
+
+.egov-ext-sidebar-summary-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 用語出現箇所の出典バッジ */
+.egov-ext-sidebar-source-badge {
+  font-size: 11px;
+  background-color: #e2e8f0;
+  color: #4a5568;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+/* 本文スクロール移動アイコンボタン */
+.egov-ext-sidebar-goto-btn {
+  background: transparent;
+  border: none;
+  color: #195872;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: background-color 0.2s ease;
+}
+
+.egov-ext-sidebar-goto-btn:hover {
+  background-color: rgba(25, 88, 114, 0.1);
+}
+
+.egov-ext-sidebar-goto-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* アコーディオンの中身（定義文） */
+.egov-ext-sidebar-content {
+  padding: 12px 14px;
+  border-top: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #4a5568;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+/* クローンされた定義要素の余計なフォント太さ等をリセット */
+.egov-ext-sidebar-content * {
+  font-family: inherit !important;
+}
+
+/* 本文スクロール時のイエロー点滅アニメーション */
+@keyframes egovExtFlash {
+  0% { background-color: rgba(255, 235, 59, 0.6); }
+  100% { background-color: transparent; }
+}
+
+.egov-ext-highlight-flash {
+  animation: egovExtFlash 2s ease-out !important;
+}
+
+/* サイドパネル展開時、右下の邪魔なステータスバッジとフローティングボタンを非表示にする */
+body.egov-ext-sidebar-open #egov-ext-status-badge,
+body.egov-ext-sidebar-open .egov-ext-definition-sidebar-btn {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: scale(0.9) !important;
+  transition: opacity 0.2s ease, transform 0.2s ease !important;
+}
+
+/* ----- 8. 正しい字下げレイアウト (Ordinance Formatting Indentation) -----
+ *
+ * 字下げ（ぶら下げインデント）は js/indent.js が既存の padding-left / margin-left の
+ * 計算値に相対加算したうえでインラインスタイルとして適用する。自治体ごとに元の余白が
+ * 異なるため固定値のCSSクラスでは上書きできず、CSS側にルールは持たない。
+ * indent.js が付与する egov-ext-indent-* クラスは、設定OFF時のクリーンアップで
+ * 対象要素を再特定するためのマーカーとして機能する。
+ */
+
+/* ----- 9. 接続詞の色分け (Conjunction Highlighting) -----
+ *
+ * 法令・条例の重要接続詞（並びに・及び・又は・若しくは）を検知し、
+ * 法制執務上の階層関係（大グループ・小グループ）に合わせて色・太字・下線で視覚化する。
+ */
+body .egov-conjunction,
+body div .egov-conjunction,
+body span.egov-conjunction {
+  display: inline !important;
+  text-underline-offset: 3px !important;
+}
+
+/* 並列：並びに（大グループ・青・太字・太下線） */
+body .egov-conjunction-and-major,
+body div .egov-conjunction-and-major {
+  color: #0b57d0 !important;
+  font-weight: 700 !important;
+  text-decoration: underline solid #0b57d0 !important;
+  text-decoration-thickness: 2px !important;
+}
+
+/* 並列：及び（小グループ・青・通常・細下線） */
+body .egov-conjunction-and-minor,
+body div .egov-conjunction-and-minor {
+  color: #0b57d0 !important;
+  font-weight: normal !important;
+  text-decoration: underline solid #0b57d0 !important;
+  text-decoration-thickness: 1px !important;
+}
+
+/* 選択：又は（大グループ・赤・太字・太下線） */
+body .egov-conjunction-or-major,
+body div .egov-conjunction-or-major {
+  color: #b3261e !important;
+  font-weight: 700 !important;
+  text-decoration: underline solid #b3261e !important;
+  text-decoration-thickness: 2px !important;
+}
+
+/* 選択：若しくは（小グループ・赤・通常・細下線） */
+body .egov-conjunction-or-minor,
+body div .egov-conjunction-or-minor {
+  color: #b3261e !important;
+  font-weight: normal !important;
+  text-decoration: underline solid #b3261e !important;
+  text-decoration-thickness: 1px !important;
+}
+
+/* 括弧書きの薄字化（dimmed-text）と接続詞が入れ子になった場合でも、接続詞の色分けを維持する */
+body.egov-ext-dim-active .egov-ext-dimmed-text .egov-conjunction-and-major,
+body.egov-ext-dim-active .egov-ext-dimmed-text .egov-conjunction-and-minor {
+  color: #0b57d0 !important;
+}
+body.egov-ext-dim-active .egov-ext-dimmed-text .egov-conjunction-or-major,
+body.egov-ext-dim-active .egov-ext-dimmed-text .egov-conjunction-or-minor {
+  color: #b3261e !important;
+}
+
+/* ==========================================================================
+   9. クイック条文ジャンプバー ＆ スマート目次（Jump & TOC）
+   ========================================================================== */
+
+/* ヘッダー常設型ジャンプバー（右上の「例規集一覧」の左に配置） */
+.egov-ext-jump-container {
+  display: flex !important;
+  align-items: center !important;
+  padding: 0 8px !important;
+  height: 100% !important;
+  box-sizing: border-box !important;
+  align-self: center !important;
+}
+
+.egov-ext-jump-box {
+  display: flex;
+  align-items: center;
+  background-color: #f1f3f4;
+  border: 1.5px solid #dadce0;
+  border-radius: 20px;
+  padding: 2px 4px 2px 10px;
+  transition: all 0.2s ease;
+  height: 32px;
+  box-sizing: border-box;
+}
+
+.egov-ext-jump-box:focus-within {
+  background-color: #ffffff;
+  border-color: #195872;
+  box-shadow: 0 0 0 3px rgba(25, 88, 114, 0.15);
+}
+
+.egov-ext-jump-icon {
+  display: flex;
+  align-items: center;
+  color: #5f6368;
+  margin-right: 6px;
+  cursor: default;
+}
+
+.egov-ext-jump-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.egov-ext-jump-input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: #202124;
+  width: 130px;
+  padding: 0;
+}
+
+.egov-ext-jump-input::placeholder {
+  color: #80868b;
+  font-size: 11.5px;
+}
+
+.egov-ext-jump-input.is-invalid {
+  animation: egovShake 0.4s ease;
+  color: #d93025;
+}
+
+@keyframes egovShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-4px); }
+  40%, 80% { transform: translateX(4px); }
+}
+
+.egov-ext-jump-btn {
+  background-color: #195872;
+  color: #ffffff;
+  border: none;
+  border-radius: 14px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+  margin-left: 4px;
+}
+
+.egov-ext-jump-btn:hover {
+  background-color: #124357;
+}
+
+.egov-ext-jump-nav-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  border-left: 1px solid #dadce0;
+  padding-left: 6px;
+}
+
+.egov-ext-jump-nav-btn {
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #5f6368;
+  font-size: 11px;
+  padding: 3px 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.egov-ext-jump-nav-btn:hover {
+  background-color: #e8eaed;
+  color: #195872;
+}
+
+/* 着地条文のフラッシュハイライトアニメーション */
+.egov-jump-flash {
+  animation: egovJumpFlashAnim 1.5s ease-out forwards;
+}
+
+@keyframes egovJumpFlashAnim {
+  0% {
+    background-color: rgba(25, 88, 114, 0.35);
+    outline: 2px solid #195872;
+    border-radius: 4px;
+  }
+  50% {
+    background-color: rgba(25, 88, 114, 0.18);
+    outline: 2px solid rgba(25, 88, 114, 0.5);
+  }
+  100% {
+    background-color: transparent;
+    outline: 2px solid transparent;
+  }
+}
+
+/* 左サイドバー: 画面追従 (Sticky) と独立スクロール */
+.reiki-detail .column.is-2.meta {
+  position: sticky !important;
+  top: 60px !important;
+  align-self: flex-start !important;
+  max-height: calc(100vh - 70px) !important;
+  overflow-y: auto !important;
+}
+
+.reiki-detail .column.is-2.meta::-webkit-scrollbar {
+  width: 4px;
+}
+.reiki-detail .column.is-2.meta::-webkit-scrollbar-thumb {
+  background-color: #cbd5e0;
+  border-radius: 2px;
+}
+
+/* 左サイドバー: メタ情報アコーディオン */
+.egov-ext-meta-details {
+  margin-top: 8px;
+  margin-bottom: 8px;
+  border-top: 1px dashed #e2e8f0;
+  border-bottom: 1px dashed #e2e8f0;
+  padding: 4px 0;
+}
+
+.egov-ext-meta-summary {
+  font-size: 11px;
+  font-weight: 700;
+  color: #718096;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 4px;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.egov-ext-meta-summary::-webkit-details-marker {
+  display: none;
+}
+
+.egov-ext-meta-summary:hover {
+  background-color: #f7fafc;
+  color: #195872;
+}
+
+.egov-ext-meta-arrow {
+  font-size: 9px;
+  transition: transform 0.2s ease;
+}
+
+.egov-ext-meta-details[open] .egov-ext-meta-arrow {
+  transform: rotate(180deg);
+}
+
+.egov-ext-meta-content {
+  padding: 6px 4px 4px 4px;
+  font-size: 11px;
+}
+
+/* 左サイドバー: スマート目次セクション */
+.egov-ext-toc-section {
+  margin-top: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background-color: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.egov-ext-toc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.egov-ext-toc-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #2d3748;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.egov-ext-toc-count {
+  font-size: 10px;
+  font-weight: 600;
+  background-color: rgba(25, 88, 114, 0.08);
+  color: #195872;
+  padding: 1px 6px;
+  border-radius: 10px;
+}
+
+.egov-ext-toc-scroll-area {
+  max-height: calc(100vh - 280px);
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.egov-ext-toc-scroll-area::-webkit-scrollbar {
+  width: 5px;
+}
+.egov-ext-toc-scroll-area::-webkit-scrollbar-thumb {
+  background-color: #cbd5e0;
+  border-radius: 3px;
+}
+
+.egov-ext-toc-list {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.egov-ext-toc-item {
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 5px 8px;
+  cursor: pointer;
+  color: #4a5568;
+  border-left: 3px solid transparent;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.egov-ext-toc-item:hover {
+  background-color: #f7fafc;
+  color: #195872;
+}
+
+/* 章・編・節 */
+.egov-ext-toc-chapter {
+  font-weight: 700;
+  color: #1a202c;
+  background-color: #f8fafc;
+  padding-top: 7px;
+  padding-bottom: 4px;
+  margin-top: 3px;
+  border-bottom: 1px solid #edf2f7;
+}
+
+/* 目次グループ（アコーディオン: 附則、別表、様式） */
+.egov-ext-toc-group {
+  border-top: 1px solid #edf2f7;
+  margin-top: 4px;
+}
+
+.egov-ext-toc-group-summary {
+  display: flex !important;
+  align-items: center;
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4a5568;
+  background-color: #f8fafc;
+  user-select: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  list-style: none !important;
+}
+
+.egov-ext-toc-group-summary::-webkit-details-marker {
+  display: none !important;
+}
+
+.egov-ext-toc-group-summary:hover {
+  background-color: #edf2f7;
+  color: #195872;
+}
+
+.egov-ext-toc-group-icon {
+  margin-right: 5px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.egov-ext-toc-group-title {
+  font-weight: 700;
+  color: #2d3748;
+}
+
+.egov-ext-toc-group-count {
+  font-size: 10px;
+  font-weight: 500;
+  color: #718096;
+  margin-left: 3px;
+}
+
+.egov-ext-toc-group-arrow {
+  margin-left: auto;
+  font-size: 8px;
+  color: #a0aec0;
+  transition: transform 0.2s ease;
+  display: inline-block;
+}
+
+details[open] > .egov-ext-toc-group-summary .egov-ext-toc-group-arrow {
+  transform: rotate(90deg);
+}
+
+.egov-ext-toc-sublist {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 2px 0 4px 0 !important;
+  background-color: #ffffff;
+}
+
+/* 附則アイテム */
+.egov-ext-toc-supplement {
+  font-weight: 500;
+  color: #4a5568;
+  padding-left: 14px !important;
+}
+
+.egov-ext-toc-supplement:hover {
+  color: #195872;
+  background-color: #f7fafc;
+}
+
+/* 別表アイテム */
+.egov-ext-toc-table {
+  font-weight: 500;
+  color: #2b6cb0;
+  padding-left: 14px !important;
+}
+
+.egov-ext-toc-table:hover {
+  color: #1a4971;
+  background-color: #ebf8ff;
+}
+
+/* 様式アイテム */
+.egov-ext-toc-form {
+  font-weight: 500;
+  color: #2f855a;
+  padding-left: 14px !important;
+}
+
+.egov-ext-toc-form:hover {
+  color: #22543d;
+  background-color: #f0fff4;
+}
+
+/* 現在地アクティブ項目 */
+.egov-ext-toc-item.is-active {
+  color: #195872 !important;
+  font-weight: 700 !important;
+  background-color: rgba(25, 88, 114, 0.08) !important;
+  border-left-color: #195872 !important;
+}
+
+/* =============================================================================
+   10. 国の引用法令スマートプレビュー (National Law Preview with e-Gov API)
+   ============================================================================= */
+
+/* 本文内の引用法令リンク（深緑系 #166534、破線下線、背景色なし） */
+.egov-ext-law-ref {
+  border-bottom: 1.5px dashed var(--egov-ref-color, #166534) !important;
+  color: var(--egov-ref-color, #166534) !important;
+  cursor: pointer !important;
+  background-color: transparent !important;
+  padding: 0 1px !important;
+  border-radius: 2px !important;
+  transition: color 0.15s ease, border-bottom-color 0.15s ease !important;
+  text-decoration: none !important;
+}
+
+.egov-ext-law-ref:hover,
+.egov-ext-law-ref:focus {
+  background-color: transparent !important;
+  color: #14532d !important;
+  border-bottom-color: #14532d !important;
+  outline: none !important;
+}
+
+/* 単独法令名（条番号なし）のe-Gov直接ジャンプリンク */
+a.egov-ext-law-doc-link {
+  display: inline;
+  text-decoration: none !important;
+}
+
+a.egov-ext-law-doc-link:hover,
+a.egov-ext-law-doc-link:focus {
+  border-bottom-style: solid !important;
+  color: #15803d !important;
+  border-bottom-color: #15803d !important;
+}
+
+/* ポップアップコンテナの調整 */
+.egov-ext-popup--law-preview {
+  max-width: 460px !important;
+  min-width: 300px !important;
+}
+
+.egov-ext-law-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: inherit;
+}
+
+/* プレビューヘッダー */
+.egov-ext-law-preview-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.egov-ext-law-preview-badge {
+  font-size: 10px;
+  font-weight: 700;
+  background-color: var(--egov-ref-color, #166534);
+  color: #ffffff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.egov-ext-law-preview-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1a202c;
+  line-height: 1.35;
+}
+
+/* プレビュー本文 */
+.egov-ext-law-preview-body {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #2d3748;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.egov-ext-law-preview-paragraph {
+  margin-bottom: 6px;
+  text-indent: -1.5em;
+  padding-left: 1.5em;
+  border-radius: 3px;
+  transition: background-color 0.15s ease;
+}
+
+/* 引用された該当の項・号の特定ハイライト */
+.egov-ext-law-preview-paragraph.is-target-clause {
+  background-color: var(--egov-ref-bg, rgba(22, 101, 52, 0.08));
+  border-left: 3px solid var(--egov-ref-color, #166534);
+  padding: 4px 6px 4px 1.5em;
+  margin-left: -3px;
+  font-weight: 500;
+  color: #1a202c;
+}
+
+.egov-ext-law-preview-num {
+  font-weight: 700;
+  color: var(--egov-ref-color, #166534);
+}
+
+/* 第1項の条見出し（第〇条） */
+.egov-ext-law-preview-art-num {
+  font-weight: 700;
+  color: var(--egov-ref-color, #166534);
+}
+
+.egov-ext-law-preview-item {
+  margin-top: 3px;
+  padding-left: 2.2em;
+  text-indent: -1.5em;
+  font-size: 12px;
+  color: #4a5568;
+  border-radius: 3px;
+  transition: background-color 0.15s ease;
+}
+
+.egov-ext-law-preview-item.is-target-clause {
+  background-color: var(--egov-ref-bg, rgba(22, 101, 52, 0.08));
+  border-left: 3px solid var(--egov-ref-color, #166534);
+  padding: 3px 6px 3px 2.2em;
+  margin-left: -3px;
+  font-weight: 500;
+  color: #1a202c;
+}
+
+.egov-ext-law-preview-item-num {
+  font-weight: 600;
+}
+
+/* 号細分1 (イ、ロ、ハ...) */
+.egov-ext-law-preview-subitem1 {
+  padding-left: 3.2em !important;
+  text-indent: -1.5em !important;
+}
+
+/* 号細分2 ((1)、(2)...) */
+.egov-ext-law-preview-subitem2 {
+  padding-left: 4.2em !important;
+  text-indent: -1.8em !important;
+}
+
+/* 号細分3 ((i)、(ii)...) */
+.egov-ext-law-preview-subitem3 {
+  padding-left: 5.2em !important;
+  text-indent: -1.8em !important;
+}
+
+/* プレビューフッター (e-Gov外部リンク) */
+.egov-ext-law-preview-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid #edf2f7;
+}
+
+.egov-ext-law-preview-link {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--egov-ref-color, #166534);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.egov-ext-law-preview-link:hover {
+  background-color: var(--egov-ref-bg-hover, rgba(22, 101, 52, 0.16));
+  color: #14532d;
+  text-decoration: underline;
+}
+
+/* 自条例の参照条文プレビューヘッダー */
+.egov-ext-reference-tooltip-header {
+  position: sticky;
+  top: 0;
+  background: var(--egov-popup-bg, #fff);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+  padding-bottom: 5px;
+  margin-bottom: 8px !important;
+}
+
+.egov-ext-reference-badge {
+  font-size: 10px;
+  font-weight: 700;
+  background-color: var(--egov-local-ref-color, #0f766e);
+  color: #ffffff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.egov-ext-reference-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1a202c;
+  line-height: 1.35;
+}
+
+/* ローディング表示 */
+.egov-ext-law-loading-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 16px;
+  color: #718096;
+  font-size: 12px;
+}
+
+.egov-ext-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(22, 101, 52, 0.2);
+  border-top-color: var(--egov-ref-color, #166534);
+  border-radius: 50%;
+  animation: egovExtSpin 0.75s linear infinite;
+}
+
+@keyframes egovExtSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* エラー表示 */
+.egov-ext-law-error-body {
+  padding: 16px 8px;
+  color: #e53e3e;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* =============================================================================
+   11. 同一自治体の別例規（他条例・規則）リンク ＆ 条文ホバープレビュー
+   ============================================================================= */
+
+/* 本文内の同一自治体例規リンク（コバルトブルー系 #1d4ed8、破線下線、背景透明） */
+.egov-ext-related-reiki {
+  border-bottom: 1.5px dashed var(--egov-local-law-color, #1d4ed8) !important;
+  color: var(--egov-local-law-color, #1d4ed8) !important;
+  cursor: pointer !important;
+  background-color: transparent !important;
+  padding: 0 1px !important;
+  border-radius: 2px !important;
+  transition: color 0.15s ease, border-bottom-color 0.15s ease !important;
+  text-decoration: none !important;
+}
+
+.egov-ext-related-reiki:hover,
+.egov-ext-related-reiki:focus {
+  background-color: transparent !important;
+  color: var(--egov-local-law-color-hover, #1e40af) !important;
+  border-bottom-color: var(--egov-local-law-color-hover, #1e40af) !important;
+  border-bottom-style: solid !important;
+  outline: none !important;
+}
+
+/* 単独例規名（条番号なし）の直接ジャンプリンク */
+a.egov-ext-related-reiki-link {
+  display: inline;
+  text-decoration: none !important;
+}
+
+a.egov-ext-related-reiki-link:hover,
+a.egov-ext-related-reiki-link:focus {
+  border-bottom-style: solid !important;
+  color: var(--egov-local-law-color-hover, #1e40af) !important;
+  border-bottom-color: var(--egov-local-law-color-hover, #1e40af) !important;
+}
+
+/* ポップアップコンテナの調整 */
+.egov-ext-popup--related-reiki {
+  max-width: 480px !important;
+  min-width: 320px !important;
+}
+
+.egov-ext-related-reiki-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: inherit;
+}
+
+/* プレビューヘッダー */
+.egov-ext-related-reiki-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2e8f0;
+  position: sticky;
+  top: 0;
+  background: var(--egov-popup-bg, #fff);
+  z-index: 1;
+}
+
+.egov-ext-related-reiki-badge {
+  font-size: 10px;
+  font-weight: 700;
+  background-color: var(--egov-local-law-color, #1d4ed8);
+  color: #ffffff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.egov-ext-related-reiki-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1a202c;
+  line-height: 1.35;
+}
+
+/* プレビュー本文 */
+.egov-ext-related-reiki-body {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #2d3748;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.egov-ext-related-reiki-caption {
+  font-weight: 700;
+  color: #4a5568;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+/* 引用された該当項・号の特定ハイライト */
+.egov-ext-related-reiki-target-clause {
+  background-color: rgba(29, 78, 216, 0.07) !important;
+  border-left: 3px solid var(--egov-local-law-color, #1d4ed8) !important;
+  padding: 3px 6px !important;
+  margin-left: -3px !important;
+  font-weight: 500 !important;
+  color: #1a202c !important;
+  border-radius: 2px;
+}
+
+/* プレビューフッター (全文を開くリンクボタン) */
+.egov-ext-related-reiki-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid #edf2f7;
+}
+
+.egov-ext-related-reiki-link-btn {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--egov-local-law-color, #1d4ed8);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.egov-ext-related-reiki-link-btn:hover {
+  background-color: rgba(29, 78, 216, 0.08);
+  color: var(--egov-local-law-color-hover, #1e40af);
+  text-decoration: underline;
+}
+
+/* ローディング & エラー & 見つからない状態 */
+.egov-ext-related-reiki-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 16px;
+  color: #718096;
+  font-size: 12px;
+}
+
+.egov-ext-related-reiki-loading .egov-ext-spinner {
+  border-top-color: var(--egov-local-law-color, #1d4ed8);
+}
+
+/*
+  例規が引けなかった場合の案内。
+  「収録がない」だけのことが大半で異常ではないため、赤字の警告色は用いず
+  本文と調和する落ち着いたグレーで示し、下の検索リンクへ誘導する。
+*/
+.egov-ext-related-reiki-not-found {
+  padding: 16px 8px;
+  color: #4a5568;
+  font-size: 12px;
+  text-align: center;
+}
+
+
+

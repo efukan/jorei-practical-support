@@ -1,0 +1,246 @@
+/**
+ * options.js
+ * 
+ * 【役割】
+ * 詳細設定画面（options.html）のコントロール用スクリプトです。
+ * 設定状態の保存、読み込み、条例DBタブへのリアルタイム通知、
+ * およびポップアップ操作による設定変更時のリアルタイム同期を担います。
+ */
+document.addEventListener('DOMContentLoaded', async () => {
+  // 各スイッチ要素の参照
+  const toggles = {
+    global: document.getElementById('feature-global'),
+    popup: document.getElementById('feature-popup'),
+    definition: document.getElementById('feature-definition'),
+    externalLaw: document.getElementById('feature-externalLaw'),
+    relatedReiki: document.getElementById('feature-relatedReiki'),
+    dim: document.getElementById('feature-dim'),
+    conjunction: document.getElementById('feature-conjunction'),
+    horizontal: document.getElementById('feature-horizontal'),
+    halfToFull: document.getElementById('feature-halfToFull'),
+    printLayout: document.getElementById('feature-printLayout'),
+    indentCorrection: document.getElementById('feature-indentCorrection'),
+    jump: document.getElementById('feature-jump'),
+    toc: document.getElementById('feature-toc')
+  };
+
+  // 初期設定のデフォルト値
+  const defaultSettings = {
+    global: true,
+    popup: true,
+    definition: true,
+    externalLaw: true,
+    relatedReiki: true,
+    dim: true,
+    conjunction: true,
+    horizontal: true,
+    halfToFull: true,
+    highlightControl: 'subtle',
+    printLayout: false,
+    indentCorrection: true,
+    definitionColor: '#6a4b8c',
+    jump: true,
+    toc: true,
+    fontSize: 'default',
+    lineHeight: 'default',
+    fontFamily: 'default'
+  };
+  
+  let settings = defaultSettings;
+  
+  // ストレージから現在の設定を読み込み
+  try {
+    const result = await chrome.storage.sync.get('egovSettings');
+    if (result && result.egovSettings) {
+      settings = { ...defaultSettings, ...result.egovSettings };
+    }
+  } catch (e) {
+    console.error("Jorei Pro Options: 設定の取得に失敗しました:", e);
+  }
+
+  // 現在の設定状態を画面（UI）のスイッチに反映
+  for (const key in toggles) {
+    if (settings[key] !== undefined && toggles[key]) {
+      toggles[key].checked = settings[key];
+    }
+  }
+
+  const selects = {
+    highlightControl: document.getElementById('feature-highlightControl'),
+    fontSize: document.getElementById('feature-fontSize'),
+    lineHeight: document.getElementById('feature-lineHeight'),
+    fontFamily: document.getElementById('feature-fontFamily')
+  };
+
+  for (const key in selects) {
+    if (selects[key] && settings[key] !== undefined) {
+      selects[key].value = settings[key];
+    }
+  }
+
+  // カラーUI要素の取得
+  const swatches = Array.from(document.querySelectorAll('.def-color-swatch'));
+  const colorPicker = document.getElementById('def-color-picker');
+  const colorPreview = document.getElementById('def-color-preview-sample');
+
+  function hexToRgba(hex, alpha) {
+    if (!hex || typeof hex !== 'string') return `rgba(106, 75, 140, ${alpha})`;
+    let c = hex.replace('#', '');
+    if (c.length === 3) {
+      c = c.split('').map(x => x + x).join('');
+    }
+    const r = parseInt(c.substring(0, 2), 16) || 0;
+    const g = parseInt(c.substring(2, 4), 16) || 0;
+    const b = parseInt(c.substring(4, 6), 16) || 0;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  // 定義語カラーの画面反映
+  function syncColorUI() {
+    const currentColor = settings.definitionColor || defaultSettings.definitionColor;
+    if (colorPicker) {
+      colorPicker.value = currentColor.startsWith('#') ? currentColor : '#6a4b8c';
+    }
+    if (swatches.length > 0) {
+      swatches.forEach(swatch => {
+        const match = swatch.getAttribute('data-color').toLowerCase() === currentColor.toLowerCase();
+        swatch.classList.toggle('active', match);
+      });
+    }
+    if (colorPreview) {
+      colorPreview.style.setProperty('--egov-def-color', currentColor);
+      colorPreview.style.setProperty('--egov-def-bg', 'transparent');
+    }
+  }
+
+  syncColorUI();
+
+  // 読書環境プレビューの反映
+  const readingPreview = document.getElementById('reading-preview-sample');
+  function syncReadingPreview() {
+    if (!readingPreview) return;
+    const fontSizes = {
+      default: '14px',
+      medium: '16.1px', // 115%
+      large: '18.2px'    // 130%
+    };
+    const lineHeights = {
+      default: '1.6',
+      relaxed: '1.8',
+      loose: '2.0'
+    };
+    const fontFamilies = {
+      default: 'inherit',
+      'ud-gothic': '"BIZ UDGothic", "Hiragino Kaku Gothic ProN", "Meiryo", "MS Gothic", monospace',
+      'gothic': '"Hiragino Kaku Gothic ProN", "MS Gothic", "Osaka-Mono", monospace',
+      'mincho': '"BIZ UDMincho", "Hiragino Mincho ProN", "MS Mincho", "Yu Mincho", serif, monospace'
+    };
+
+    readingPreview.style.fontSize = fontSizes[settings.fontSize] || fontSizes.default;
+    readingPreview.style.lineHeight = lineHeights[settings.lineHeight] || lineHeights.default;
+    readingPreview.style.fontFamily = fontFamilies[settings.fontFamily] || fontFamilies.default;
+  }
+
+  syncReadingPreview();
+
+  // グローバルスイッチの有効・無効に合わせて画面のスタイル（グレーアウト）を更新
+  function updateGlobalState() {
+    if (toggles.global && toggles.global.checked) {
+      document.body.classList.remove('global-off');
+    } else {
+      document.body.classList.add('global-off');
+    }
+  }
+
+  updateGlobalState();
+
+  // 開いているすべての条例DBタブに変更後の設定内容を通知する
+  async function broadcast(newSettings) {
+    const tabs = await chrome.tabs.query({});
+    tabs.forEach(tab => {
+      const isJoreiTab = tab.url && tab.url.includes('jorei.slis.doshisha.ac.jp');
+      if (isJoreiTab) {
+        chrome.tabs.sendMessage(tab.id, { type: 'SETTINGS_CHANGED', settings: newSettings }).catch(() => {});
+      }
+    });
+  }
+
+  // スイッチが切り替えられた時の保存とメッセージ送信イベントを登録
+  for (const key in toggles) {
+    if (toggles[key]) {
+      toggles[key].addEventListener('change', async (e) => {
+        settings[key] = e.target.checked;
+        await chrome.storage.sync.set({ egovSettings: settings });
+        
+        if (key === 'global') {
+          updateGlobalState();
+        }
+
+        broadcast(settings);
+      });
+    }
+  }
+
+  // プルダウンメニューが変更された時のイベント登録
+  for (const key in selects) {
+    if (selects[key]) {
+      selects[key].addEventListener('change', async (e) => {
+        settings[key] = e.target.value;
+        if (key === 'fontSize' || key === 'lineHeight' || key === 'fontFamily') {
+          syncReadingPreview();
+        }
+        await chrome.storage.sync.set({ egovSettings: settings });
+        broadcast(settings);
+      });
+    }
+  }
+
+  // カラースウォッチのクリック
+  if (swatches.length > 0) {
+    swatches.forEach(swatch => {
+      swatch.addEventListener('click', async () => {
+        const selectedColor = swatch.getAttribute('data-color');
+        if (!selectedColor) return;
+        settings.definitionColor = selectedColor;
+        syncColorUI();
+        await chrome.storage.sync.set({ egovSettings: settings });
+        broadcast(settings);
+      });
+    });
+  }
+
+  // カラーピッカーの変更
+  if (colorPicker) {
+    colorPicker.addEventListener('input', async (e) => {
+      const pickedColor = e.target.value;
+      settings.definitionColor = pickedColor;
+      syncColorUI();
+      await chrome.storage.sync.set({ egovSettings: settings });
+      broadcast(settings);
+    });
+  }
+
+  // ポップアップ画面等、他の場所で設定が変更されたことをリアルタイムに検知してスイッチ表示を同期する
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'sync' && changes.egovSettings) {
+      const newSettings = changes.egovSettings.newValue;
+      if (newSettings) {
+        settings = newSettings;
+        for (const key in toggles) {
+          if (settings[key] !== undefined && toggles[key]) {
+            toggles[key].checked = settings[key];
+          }
+        }
+        for (const key in selects) {
+          if (selects[key] && settings[key] !== undefined) {
+            selects[key].value = settings[key];
+          }
+        }
+        syncColorUI();
+        syncReadingPreview();
+        updateGlobalState();
+      }
+    }
+  });
+
+});
