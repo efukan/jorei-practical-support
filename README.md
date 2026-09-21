@@ -5,6 +5,8 @@
 
 条例Webアーカイブデータベース（jorei.slis.doshisha.ac.jp）の条文を読みやすく整えるGoogle Chrome拡張機能です。「法令ひもとき」「e-Gov法令ひもとき」に続く**ひもときシリーズ**の姉妹作として、自治体条例の調査・読解・法制執務実務を強力にサポートします。
 
+> **本拡張機能は個人が開発した非公式ツールです。** 条例Webアーカイブデータベースの運営者、およびe-Gov法令APIを提供するデジタル庁とは関係ありません。
+
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-条例Webアーカイブひもとき-blue?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/%E6%9D%A1%E4%BE%8Bweb%E3%82%A2%E3%83%BC%E3%82%AB%E3%82%A4%E3%83%96%E3%81%B2%E3%82%82%E3%81%A8%E3%81%8D/jinelbknfeiibednmnelkmiggmafhoao)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
