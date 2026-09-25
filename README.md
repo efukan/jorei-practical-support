@@ -77,7 +77,6 @@ jorei-layout-changes/
 ├── popup.html          # 設定変更用ポップアップUI (Material 3 グリッド様式)
 ├── options.html        # 詳細設定画面UI (カラーピッカー・タイポグラフィプレビュー)
 ├── README.md           # 本ファイル (ユーザー向け説明書)
-├── CHROMEWEBSTORE.md   # Chrome Web Store掲載情報・権限申告・リリースチェックリスト
 ├── PRIVACY.md          # プライバシーポリシー
 ├── css/
 │   ├── style.css       # 条例表示ページ用カスタムCSS
@@ -114,10 +113,7 @@ npm install              # 開発用依存（jsdom, sharp）の導入
 npm test                 # 自動テスト一式
 npm run package          # 配信用 ZIP の生成
 npm run generate-icons   # icons/icon.svg からアイコン PNG を生成
-npm run generate-promo   # assets/promo_*.svg からプロモーションタイル PNG を生成
 ```
-
-*   **[CHROMEWEBSTORE.md](CHROMEWEBSTORE.md)**: Chrome Web Store 公開用データ、権限（`storage`, ホスト権限）の英文申告理由、リリースチェックリスト。
 
 ---
 

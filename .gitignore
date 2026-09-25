@@ -23,3 +23,4 @@ tests/*
 .agents/
 CLAUDE.md
 .claudeignore
+CHROMEWEBSTORE.md
