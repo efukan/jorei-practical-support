@@ -318,6 +318,67 @@ async function main() {
     assert.strictEqual(line.querySelectorAll('.egov-ext-related-reiki').length, 0, '「新条例」「旧条例」を他例規にしない');
   });
 
+  console.log('\n--- 4. 等幅の字の並び・吹き出しの表記・読点「，」 ---');
+
+  await runTest('号の見出しは「(１)」（全角2字ぶん）にそろえ、行頭の空白があっても変換する', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　次に掲げる額とする。'),
+      d1('hL20:::2:1-1', '  (１)　知事　945,000円'),
+      d1('hL20:::2:1-2', '(2)　副知事　100分の1.8'),
+      d1('hL20:::2:1-3', '  （３）　教育長'),
+      d1('hL20:::2:2', '<b>第２条</b>　ただし、 <span>テスト町職員給与条例第４条</span> の例によらない。')
+    ].join(''));
+    const t = (id) => q.doc.getElementById('h:' + id).textContent.trim();
+    assert(t('hL20:::2:1-1').startsWith('(１)　知事　９４５，０００円'), t('hL20:::2:1-1'));
+    assert(t('hL20:::2:1-2').startsWith('(２)　副知事　１００分の１．８'), t('hL20:::2:1-2'));
+    assert(t('hL20:::2:1-3').startsWith('(３)　教育長'), t('hL20:::2:1-3'));
+    assert(t('hL20:::2:2').includes('ただし、テスト町職員給与条例第４条の例'), '和文の字の間の半角空白を取り除く: ' + t('hL20:::2:2'));
+  });
+
+  await runTest('吹き出しの中身にも横書き・半角→全角の変換をかける（他例規・国の法令の本文）', () => {
+    const el = p.ext.ensurePopupEl(null, 'egov-ext-popup egov-ext-popup--related-reiki');
+    const body = p.doc.createElement('div');
+    body.innerHTML = '<div style="text-indent:-1.0em;padding-left:1.0em">３　国家公務員退職手当法（昭和28年法律第182号）第二条に規定する者</div>';
+    p.ext.setPopupContent(el, body);
+    const text = el.textContent;
+    assert(text.includes('昭和２８年法律第１８２号'), text);
+    assert(text.includes('第２条'), text);
+  });
+
+  await runTest('改正条例の附則の「第１条の規定による改正後の」は、この例規の第１条にしない', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　この条例は、目的を定める。'),
+      d1('hL20:::2:2', '<b>第２条</b>　額は、別に定める。'),
+      d1('sO10:::0::1:', '附　則'),
+      d1('sL20:::1p', 'この条例は、公布の日から施行する。'),
+      d1('kO10:X::0::1:', '附　則（令和３年条例第１号）'),
+      d1('kL20:X:1p', '１　この条例は、公布の日から施行する。'),
+      d1('kL20:X:2p', '２　第１条の規定による改正後の第２条の規定は、令和３年４月１日から適用する。')
+    ].join(''));
+    assert.deepStrictEqual(localRefs(q.doc, q.doc.getElementById('h:kL20:X:2p')), [['第２条', '第２条']], '「改正後の第２条」だけを引く');
+  });
+
+  await runTest('読点に「，」を使う例規でも定義を読む（「Xとは，…をいう」「において，」）', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　この条例において，遺児とは，災害により保護者を失った児童をいう。'),
+      d1('hL20:::2:2', '<b>第２条</b>　この条において，「年金」とは，遺児に支給する給付をいう。')
+    ].join(''));
+    const m = q.ext.definitionMap;
+    assert(m.has('遺児'), '「遺児とは，」');
+    assert(m.has('年金') && m.get('年金').scope && m.get('年金').scope.size === 1, '「この条において，」の範囲');
+  });
+
+  await runTest('定義語の正式名称は略称のときだけ出す（並列の最後の語・別の語を出さない）', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　テスト町運営協議会（以下「協議会」という。）を置く。主幹教諭及び保育教諭（以下「保育教諭等」という。）を置く。宿泊室（以下「個室」という。）を設ける。'),
+      d1('hL20:::2:2', '<b>第２条</b>　協議会、保育教諭等及び個室について定める。')
+    ].join(''));
+    const m = q.ext.definitionMap;
+    assert.strictEqual(m.get('協議会').formalName, 'テスト町運営協議会');
+    assert.strictEqual(m.get('保育教諭等').formalName, '', '並列の最後の語「保育教諭」は出さない');
+    assert.strictEqual(m.get('個室').formalName, '', '略称でない語「宿泊室」は出さない');
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

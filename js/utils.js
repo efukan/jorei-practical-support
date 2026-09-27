@@ -886,7 +886,27 @@ window.egovExt = window.egovExt || {};
     scroll.className = 'egov-ext-popup__scroll';
     nodes.forEach(node => scroll.appendChild(node));
     el.appendChild(scroll);
+    ext.applyTextConversionsToPopup(scroll);
     return scroll;
+  };
+
+  /**
+   * 吹き出しの中身にも、本文と同じ表記の変換（横書き・半角→全角）をかける。
+   *
+   * 本文から複製した中身は変換済みだが、他例規（Solr から取った本文）や国の法令（e-Gov の XML）は
+   * 変換されておらず、本文は「昭和２８年法律第１８２号」なのに吹き出しは「昭和28年法律第182号」と
+   * 表記がそろっていなかった。すべての吹き出しがここを通るので、ここで一度だけかける
+   * （変換済みのテキストにかけても結果は変わらない）。
+   * @param {HTMLElement} root
+   */
+  ext.applyTextConversionsToPopup = function(root) {
+    if (!root || !ext.settings || !ext.settings.global) return;
+    try {
+      if (ext.settings.horizontal && ext.applyHorizontalConversion) ext.applyHorizontalConversion(root);
+      if (ext.settings.halfToFull && ext.applyHalfToFullConversion) ext.applyHalfToFullConversion(root);
+    } catch (e) {
+      console.error('egov-ext: Error converting popup text:', e);
+    }
   };
 
   /**
@@ -1206,13 +1226,15 @@ window.egovExt = window.egovExt || {};
     candidates = candidates.concat(Array.from(queryMatches));
 
     const titlebar = document.getElementById('titlebar');
+    // 吹き出しの中身そのものを対象にした呼び出し（表記の変換）では、吹き出しの中を除外しない
+    const containerInPopup = !!(container.closest && container.closest('.egov-ext-popup'));
 
     return candidates.filter(el => {
       // 拡張機能自作UI内の要素は除外
       if (el.closest && (
         el.closest('.egov-ext-header-container') ||
         el.closest('#egov-ext-status-badge') ||
-        el.closest('.egov-ext-popup')
+        (!containerInPopup && el.closest('.egov-ext-popup'))
       )) {
         return false;
       }

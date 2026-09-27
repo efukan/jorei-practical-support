@@ -895,7 +895,9 @@ async function runAllChecks() {
     // 号（Item）および号細分（Subitem1）の正統表記検証
     const item = tooltip.querySelector('.egov-ext-law-preview-item:not([class*="subitem"])');
     assert(item, '号（Item）要素が生成されている');
-    assert(item.querySelector('.egov-ext-law-preview-item-num').textContent.includes('一　'), '号番号末尾に全角スペース「一　」が付与されている');
+    // 横書き表記ONでは、吹き出しも本文と同じく号の「一」を「(１)」に変換する
+    const itemNumText = item.querySelector('.egov-ext-law-preview-item-num').textContent;
+    assert(itemNumText.includes('一　') || itemNumText.includes('(１)　'), '号番号末尾に全角スペースが付与されている（「一　」または横書き表記の「(１)　」）');
 
     const subitem1 = tooltip.querySelector('.egov-ext-law-preview-subitem1');
     assert(subitem1, '号細分（Subitem1）要素が生成されている');
@@ -1472,7 +1474,8 @@ async function runAllChecks() {
     assert.strictEqual(ext.definitionMap.get('計画').formalName, '基本計画');
 
     assert(ext.definitionMap.has('協約'), '「以下「協約」といい、」が抽出された');
-    assert.strictEqual(ext.definitionMap.get('協約').formalName, '協定書');
+    // 「協約」は「協定書」の略称ではない（字を順に拾った形でない）ので、正式名称としては出さない
+    assert.strictEqual(ext.definitionMap.get('協約').formalName, '');
 
     testContainer.remove();
     return 'インライン略称定義（単に/総称する/以下同じ/といい）網羅テスト OK';

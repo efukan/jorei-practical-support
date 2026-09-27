@@ -45,10 +45,10 @@ window.egovExt = window.egovExt || {};
   /**
    * 鉤括弧を使わない「Xとは、…をいう」。語の境目が決まらないので、厳しい判定（isDefinitionTerm）を通るものだけ採る。
    */
-  const CLAUSE_DEFINITION_NO_QUOTES_REGEX = /(?:^|[、　\s])([^　\s（「”、。]+)とは、(?:[^。]|（(?:[^（）]|（[^（）]*?）)*?）|\((?:[^()]|\([^()]*?\))*?\))*?をい(?:う|い)/g;
+  const CLAUSE_DEFINITION_NO_QUOTES_REGEX = /(?:^|[、，　\s])([^　\s（「”、，。]+)とは[、，](?:[^。]|（(?:[^（）]|（[^（）]*?）)*?）|\((?:[^()]|\([^()]*?\))*?\))*?をい(?:う|い)/g;
 
   /** 「Xとは」の前に付く、定義の場所を言う前置き（「この条例で文化財とは」の「この条例で」）。 */
-  const DEFINITION_LEAD_PREFIX_REGEX = /^(?:この|本)(?:条例|規則|規程|要綱|条|章|節)(?:で|において|中)、?/;
+  const DEFINITION_LEAD_PREFIX_REGEX = /^(?:この|本)(?:条例|規則|規程|要綱|条|章|節)(?:で|において|中)[、，]?/;
 
   /** 号の一覧が定義の並び（「次の各号に掲げる用語の意義は、当該各号に定めるところによる。」）であることを示す前置き。 */
   const COLUMN_LEAD_REGEX = /用語の(?:意義|定義)|次の各号に掲げる用語|次に掲げる用語/;
@@ -79,7 +79,7 @@ window.egovExt = window.egovExt || {};
    */
   function isDefinitionTerm(term, declared) {
     const t = (term || '').trim();
-    if (!t || /[、。（）「」()\s　]/.test(t)) return false;
+    if (!t || /[、，。．（）「」()\s　]/.test(t)) return false;
     if (declared) return true;
     if (t.length > 20) return false;
     if (/(?:とき|場合|もの|こと)$/.test(t)) return false;
@@ -157,21 +157,22 @@ window.egovExt = window.egovExt || {};
   /** 宣言「X」（start は「の位置）の前の「…において」の句。無ければ null（＝この例規の全体）。 */
   function declScopePhrase(text, start) {
     const head = text.slice(Math.max(0, start - 80), start);
-    const m = head.match(/において、?(?:単に)?$/);
+    const m = head.match(/において[、，]?(?:単に)?$/);
     return m ? phraseBefore(head, m.index) : null;
   }
 
   /** 定義の並びの前置き（「この条において次の各号に掲げる用語の意義は」）の範囲を言う句。 */
   function columnScopePhrase(lead) {
-    const m = lead.match(/において、?(?:次の各号|次|同項各号|前項各号|各号)に掲げる用語の(?:意義|定義)/);
+    const m = lead.match(/において[、，]?(?:次の各号|次|同項各号|前項各号|各号)に掲げる用語の(?:意義|定義)/);
     return m ? phraseBefore(lead, m.index) : null;
   }
 
   /** text の end より前、文や括弧の切れ目までの句。 */
   function phraseBefore(text, end) {
     const p = text.slice(Math.max(0, end - 80), end);
-    const cut = Math.max(p.lastIndexOf('。'), p.lastIndexOf('「'), p.lastIndexOf('」'), p.lastIndexOf('（'), p.lastIndexOf('）'), p.lastIndexOf('('), p.lastIndexOf(')'));
-    return p.slice(cut + 1).replace(/^[、\s　]+/, '');
+    // 条見出しの後の空白（「第２条　この条において「X」とは」）でも切る
+    const cut = Math.max(p.lastIndexOf('。'), p.lastIndexOf('「'), p.lastIndexOf('」'), p.lastIndexOf('（'), p.lastIndexOf('）'), p.lastIndexOf('('), p.lastIndexOf(')'), p.lastIndexOf('　'), p.lastIndexOf(' '));
+    return p.slice(cut + 1).replace(/^[、，\s　]+/, '');
   }
 
   /**
@@ -205,7 +206,7 @@ window.egovExt = window.egovExt || {};
     }
 
     // 条の中を指す語（この条・この項・次項・第３項・同号・この表・当該各号 等）は、宣言のある条
-    const HERE_REGEX = new RegExp(`^(?:(?:この|本)(?:条|項|号|表)|(?:前|次|同)(?:項|号|表)|第${SCOPE_N}項(?:第${SCOPE_N}号)?|第${SCOPE_N}号|当該各号|各号|[ア-ン](?=$|、|及び|並びに|から|まで))`);
+    const HERE_REGEX = new RegExp(`^(?:(?:この|本)(?:条|項|号|表)|(?:前|次|同)(?:項|号|表)|第${SCOPE_N}項(?:第${SCOPE_N}号)?|第${SCOPE_N}号|当該各号|各号|[ア-ン](?=$|、|，|及び|並びに|から|まで))`);
     const ARTICLE_REGEX = new RegExp(`^([附付]則)?第(${SCOPE_N})条((?:の${SCOPE_N})*)`);
     const readOne = (q) => {
       let m;
@@ -240,7 +241,7 @@ window.egovExt = window.egovExt || {};
         out.add(list[one.at].id);
       }
       if (!rest) break;
-      const sep = rest.match(/^(?:、|及び|並びに)/);
+      const sep = rest.match(/^(?:、|，|及び|並びに)/);
       if (!sep) return null;
       rest = rest.slice(sep[0].length);
     }
@@ -251,13 +252,24 @@ window.egovExt = window.egovExt || {};
   /* 宣言の読み取り                                                       */
   /* ------------------------------------------------------------------ */
 
+  /** 名称の字（漢字・カタカナ・英数・中黒）。 */
+  const NAME_CHARS = '一-鿿々ァ-ヶー・Ａ-Ｚａ-ｚA-Za-z0-9０-９';
+
+  /** 正式名称として見せても意味をなさない一般語（「…に関する法律（以下「法」という。）」の「法律」だけ等）。 */
+  const GENERIC_FORMAL_NAMES = new Set(['法律', '法', '条例', '規則', '規程', '政令', '省令', '府令', '基準', '時間', '部分', '事項', '事業', '施設', '計画', '機関', '職員', '者', '物', '額', '日', '期間', '書類']);
+
   /**
    * 宣言の括弧の直前にある正式名称（「国民健康保険運営協議会（…以下「協議会」という。）」の「国民健康保険運営協議会」）。
-   * 漢字・カタカナ・英数だけの連なりに限る（ひらがなを許すと「…に応じそれぞれ当該各号に定める額以上のもの」のような
-   * 地の文まで正式名称として出ていた）。法令の略称（「法」）は国の法令の学習結果から正式名称を引く。
+   *
+   * 誤った名称を出すくらいなら出さない。以前は括弧の直前の語をそのまま採っていたため、
+   * 並列の最後の語（「主幹保育教諭…及び保育教諭（以下「保育教諭等」という。）」→「保育教諭」）や
+   * 修飾された語の末尾（「知事その他の執行機関」→「執行機関」、「…に関する基準」→「基準」）、
+   * 日付（「基準日」→「１２月１日」）を正式名称として出していた。
+   * - 国の法令・他例規として学習済みの名称が括弧の直前にあれば、それを採る（ひらがなを含む題名も採れる）
+   * - それ以外は、漢字・カタカナ等だけの連なりで、直前が並列・修飾（及び・又は・「、」・「の」・連体形）でなく、
+   *   一般語でも数字入りでもないときだけ採る
    */
   function findFormalName(text, quoteStart, word) {
-    const aliases = ext.externalLawState && ext.externalLawState.aliases;
     // 宣言を囲む括弧の開き位置を、先頭から括弧の対応を数えて求める（括弧の中の「。」で止まらないように）
     const stack = [];
     for (let k = 0; k < quoteStart; k++) {
@@ -267,12 +279,52 @@ window.egovExt = window.egovExt || {};
     }
     if (stack.length === 0) return '';
     const before = text.slice(0, stack[stack.length - 1]).replace(/[\s　]+$/, '');
-    // 「個人情報の保護に関する法律（…以下「法」という。）」のように、ひらがなを含む法令名は
-    // 国の法令の学習結果と括弧の前の文字列が一致するときだけ採る
-    const lawName = aliases && aliases.get(word);
-    if (lawName && before.endsWith(lawName)) return lawName;
-    const m = before.match(/([一-鿿々ァ-ヶーＡ-Ｚａ-ｚA-Za-z0-9０-９・]{2,40})$/);
-    return m && m[1] !== word ? m[1] : '';
+
+    // 1. 学習済みの法令・例規の名称
+    const known = [];
+    const lawState = ext.externalLawState || {};
+    const reikiState = ext.relatedReikiState || {};
+    if (lawState.aliases && lawState.aliases.get(word)) known.push(lawState.aliases.get(word));
+    if (lawState.knownLaws) lawState.knownLaws.forEach((v, k) => known.push(k));
+    if (reikiState.aliases && reikiState.aliases.get(word)) known.push(reikiState.aliases.get(word));
+    const cleanTail = new RegExp(`(?:[${NAME_CHARS}]+(?:の|に関する|のための))*[${NAME_CHARS}]+$`);
+    // 名称の直前が助詞以外のひらがな（「…総合的な提供の推進に関する法律」の「な」）なら、名称はもっと前から始まっている
+    const cutInside = (head) => /[ぁ-ん]$/.test(head) && !/[をにがはでとへもや]$/.test(head);
+    let best = '';
+    known.forEach(name => {
+      // 学習した名称の頭に地の文が付いていることがある（「有するもの及び土地改良法施行規則」）ので、名称の形の末尾だけを使う
+      const m = (name || '').match(cleanTail);
+      const cand = m ? m[0] : '';
+      if (cand.length < 3 || cand === word || !before.endsWith(cand) || !/(?:法律|法|令|規則|規程|条例)$/.test(cand)) return;
+      if (cutInside(before.slice(0, before.length - cand.length)) || !isAbbreviationOf(word, cand)) return;
+      if (cand.length > best.length) best = cand;
+    });
+    if (best) return best;
+
+    // 2. 括弧の直前の語
+    const m = before.match(new RegExp(`([${NAME_CHARS}]{2,40})$`));
+    if (!m || m[1] === word) return '';
+    const name = m[1];
+    const head = before.slice(0, before.length - name.length);
+    if (GENERIC_FORMAL_NAMES.has(name) || /[0-9０-９]/.test(name)) return '';
+    if (/(?:及び|又は|並びに|若しくは|その他|[、，・等の])$/.test(head) || cutInside(head)) return '';
+    return isAbbreviationOf(word, name) ? name : '';
+  }
+
+  /**
+   * word が name の略称か。略称は正式名称の字を順に拾った形（「協議会」←「国民健康保険運営協議会」、
+   * 「給与条例」←「松山市職員給与条例」）か、法令の種類の語（「法」「省令」）。
+   * これに当たらない括弧の前の語は、定義語の正式名称ではなく別の語（「宿泊室（以下「個室」という。）」）。
+   */
+  function isAbbreviationOf(word, name) {
+    if (/^(?:法|令|法律|政令|省令|府令|規則|規程|条例)$/.test(word)) return /(?:法律|法|令|規則|規程|条例)$/.test(name);
+    if (name.length <= word.length) return false;
+    let k = 0;
+    for (const c of name) {
+      if (c === word[k]) k++;
+      if (k === word.length) return true;
+    }
+    return false;
   }
 
   /**
@@ -1000,11 +1052,6 @@ window.egovExt = window.egovExt || {};
 
     body.appendChild(clone);
     ext.setPopupContent(ext.definitionTooltipEl, header, body);
-
-    // 横書き表記への変換は本文と表示を揃えるためポップアップ内にも適用する
-    if (ext.settings.horizontal && ext.applyHorizontalConversion) {
-      ext.applyHorizontalConversion(ext.definitionTooltipEl);
-    }
 
     ext.positionPopup(ext.definitionTooltipEl, target.getBoundingClientRect());
     ext.showPopup(ext.definitionTooltipEl);

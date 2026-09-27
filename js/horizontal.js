@@ -146,7 +146,7 @@ window.egovExt = window.egovExt || {};
         if (node.parentNode && node.parentNode.closest) {
           const parentTooltip = node.parentNode.closest('.egov-ext-definition-tooltip, .egov-ext-tooltip');
           if (parentTooltip) {
-            if (targetContainer && (targetContainer === parentTooltip || targetContainer.contains(parentTooltip))) {
+            if (targetContainer && (parentTooltip.contains(targetContainer) || targetContainer.contains(parentTooltip))) {
               // OK
             } else {
               return;

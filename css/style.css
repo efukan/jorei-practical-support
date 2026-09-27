@@ -392,7 +392,8 @@ body #primaryInner a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-b
   text-decoration-thickness: 1.5px !important;
   text-underline-offset: 3px !important;
   background-color: transparent !important;
-  padding: 0 1px !important;
+  /* 左右に余白を足すと等幅の字の並びが1字ごとにずれるので、付けない */
+  padding: 0 !important;
   border-radius: 2px !important;
   transition: color 0.15s ease, text-decoration-color 0.15s ease !important;
 }
@@ -1226,7 +1227,8 @@ details[open] > .egov-ext-toc-group-summary .egov-ext-toc-group-arrow {
   color: var(--egov-ref-color, #166534) !important;
   cursor: pointer !important;
   background-color: transparent !important;
-  padding: 0 1px !important;
+  /* 左右に余白を足すと等幅の字の並びが1字ごとにずれるので、付けない */
+  padding: 0 !important;
   border-radius: 2px !important;
   transition: color 0.15s ease, border-bottom-color 0.15s ease !important;
   text-decoration: none !important;
@@ -1474,7 +1476,8 @@ a.egov-ext-law-doc-link:focus {
   color: var(--egov-local-law-color, #1d4ed8) !important;
   cursor: pointer !important;
   background-color: transparent !important;
-  padding: 0 1px !important;
+  /* 左右に余白を足すと等幅の字の並びが1字ごとにずれるので、付けない */
+  padding: 0 !important;
   border-radius: 2px !important;
   transition: color 0.15s ease, border-bottom-color 0.15s ease !important;
   text-decoration: none !important;
@@ -1554,6 +1557,7 @@ a.egov-ext-related-reiki-link:focus {
   max-height: 320px;
   overflow-y: auto;
   padding-right: 4px;
+  padding-left: 10px;
 }
 
 .egov-ext-related-reiki-caption {
@@ -1563,15 +1567,20 @@ a.egov-ext-related-reiki-link:focus {
   font-size: 12px;
 }
 
-/* 引用された該当項・号の特定ハイライト */
+/*
+  引用された該当項・号の特定ハイライト。
+  行は条例DBのぶら下げインデント（style="text-indent:-1em;padding-left:1em"）を持つので、
+  左の padding を上書きしてはならない（上書きすると項番号が左へはみ出して見切れていた）。
+  背景と左の線は box-shadow で左へ伸ばし、そのぶんの余白を本文側（.egov-ext-related-reiki-body）に取る。
+*/
 .egov-ext-related-reiki-target-clause {
   background-color: rgba(29, 78, 216, 0.07) !important;
-  border-left: 3px solid var(--egov-local-law-color, #1d4ed8) !important;
-  padding: 3px 6px !important;
-  margin-left: -3px !important;
+  box-shadow: -6px 0 0 rgba(29, 78, 216, 0.07), -9px 0 0 var(--egov-local-law-color, #1d4ed8) !important;
+  padding-top: 3px !important;
+  padding-bottom: 3px !important;
+  padding-right: 6px !important;
   font-weight: 500 !important;
   color: #1a202c !important;
-  border-radius: 2px;
 }
 
 /* プレビューフッター (全文を開くリンクボタン) */

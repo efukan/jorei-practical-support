@@ -387,11 +387,6 @@ window.egovExt = window.egovExt || {};
 
     ext.setPopupContent(ext.tooltipEl, content);
 
-    // 横書き表記への変換は本文と表示を揃えるためプレビュー内にも適用する
-    if (ext.settings.horizontal && ext.applyHorizontalConversion) {
-      ext.applyHorizontalConversion(ext.tooltipEl);
-    }
-
     ext.positionPopup(ext.tooltipEl, el.getBoundingClientRect());
     ext.showPopup(ext.tooltipEl);
   }

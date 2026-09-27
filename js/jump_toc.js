@@ -484,7 +484,7 @@ window.egovExt = window.egovExt || {};
           // 優先度3: カッコがない場合、見出し番号直後の全角・半角スペースに続く短い見出し語（例: 「第一　趣旨」「第1　目的」）
           if (!caption) {
             const afterMatch = text.slice(articleMatch[0].length).trim();
-            const titleWordMatch = afterMatch.match(/^([^\s　\n\r。、]{1,15})(?:[　\s]|$)/);
+            const titleWordMatch = afterMatch.match(/^([^\s　\n\r。、，]{1,15})(?:[　\s]|$)/);
             if (titleWordMatch) {
               const word = titleWordMatch[1];
               // 本文文章（「この条例は」「〜とする」等）を除外し、純粋な見出し語のみをキャプション化

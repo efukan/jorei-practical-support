@@ -355,7 +355,7 @@ window.egovExt = window.egovExt || {};
    * @param {Object|null} lastLocal - 直前に解決した自例規の参照（「同条」「同項」「同号」用）
    * @returns {{targets: Array, label: string, article: Object, para: Object|null}|null}
    */
-  function resolveToken(token, index, here, chainPrev, lastLocal) {
+  function resolveToken(token, index, here, chainPrev, lastLocal, opts) {
     const hereArt = here ? here.article : null;
     const herePara = here ? here.para : null;
     const hereItem = here ? here.item : null;
@@ -403,6 +403,10 @@ window.egovExt = window.egovExt || {};
       if (!key) return null;
       // 「附則第１２条、第１３条」の第１３条は附則の条（附則の列挙の続き）
       const carrySuppl = !m[1] && chainPrev && chainPrev.article && chainPrev.article.realm !== 'm';
+      // 改正条例の附則（2つめ以降の附則）の中の「第１条」は、その改正条例自身の条
+      // （「第１条の規定による改正後の◯◯条例」）で、この例規の第１条ではない。
+      // この例規の条を指すのは「改正後の第５条」「新条例第５条」の形なので、それ以外は引かない
+      if (!m[1] && !carrySuppl && !(chainPrev && chainPrev.article) && hereArt && /^s(?!1$)/.test(hereArt.realm) && !(opts && opts.selfPrefixed)) return null;
       let realm = 'm';
       if (carrySuppl) realm = chainPrev.article.realm;
       else if (m[1]) realm = supplRealmFor(index, hereArt, key, chainPrev);
@@ -741,7 +745,9 @@ window.egovExt = window.egovExt || {};
         continue;
       }
 
-      const result = resolveToken(token, index, here, chained && prev.result ? prev.result : null, lastLocal);
+      // 「改正後の第５条」「新条例第５条」のように、この例規の今の本文を名指ししているか
+      const selfPrefixed = /改正後の$/.test(before) || selfNameBefore(before);
+      const result = resolveToken(token, index, here, chained && prev.result ? prev.result : null, lastLocal, { selfPrefixed });
       prev = { end, foreign: false, result };
       if (!result) continue;
       lastLocal = result;
