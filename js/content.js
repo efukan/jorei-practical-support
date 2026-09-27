@@ -46,6 +46,19 @@ window.egovExt = window.egovExt || {};
   let lastObservedLawId = '';
 
   /**
+   * 最後に全機能を適用し終えた本文コンテナと、その最初の行。
+   * 本文が描き直されたか（SPA が別の例規を描いた・同じ例規を描き直した）の判定に使う。
+   * @type {HTMLElement|null}
+   */
+  let lastAppliedBody = null;
+  let lastAppliedFirstLine = null;
+
+  /** 本文コンテナの最初の行（条例DBの行の器）。 */
+  function firstLawLine(container) {
+    return container ? container.querySelector('div[id^="l"], div[id^="h:"]') : null;
+  }
+
+  /**
    * 拡張機能が読み込まれた時に最初に実行される初期化関数
    * @returns {Promise<void>}
    */
@@ -93,6 +106,7 @@ window.egovExt = window.egovExt || {};
       if (ext.disableIndentConversion) ext.disableIndentConversion();
       if (ext.disableExternalLawPreview) ext.disableExternalLawPreview();
       if (ext.disableRelatedReikiPreview) ext.disableRelatedReikiPreview();
+      if (ext.disableLocalRefs) ext.disableLocalRefs();
       if (ext.removeJumpBar) ext.removeJumpBar();
       if (ext.removeSidebarTOC) ext.removeSidebarTOC();
       // 遅延表示タイマーが走っている可能性があるため、cancel経由で確実に停止させる
@@ -146,6 +160,11 @@ window.egovExt = window.egovExt || {};
     // 同一自治体の別例規リンク・プレビュー設定が無効化された場合はクリーンアップ
     if (!ext.settings.relatedReiki && ext.disableRelatedReikiPreview) {
       ext.disableRelatedReikiPreview();
+    }
+
+    // 参照条文プレビュー設定が無効化された場合は、例規内参照の印を外す
+    if (!ext.settings.popup && ext.disableLocalRefs) {
+      ext.disableLocalRefs();
     }
 
     // ジャンプ設定が無効化された場合はクリーンアップ
@@ -219,9 +238,11 @@ window.egovExt = window.egovExt || {};
       if (urlOrIdChanged) {
         shouldUpdate = true;
       } else {
-        // コンテナ内に実際にパース対象となる要素が存在するか
-        const hasContent = container.querySelector('div[id^="l"], div[id^="h:"]') !== null;
-        if (hasContent && ext.definitionMap.size === 0) {
+        // 本文が新しく描かれたときだけ適用し直す。
+        // 以前は「定義語が0件」を未適用の目印にしていたため、定義語の無い例規や定義語機能をOFFにした場合、
+        // 吹き出しの表示など自分自身のDOM変更のたびに全機能を適用し直し、進行中の処理を中断していた。
+        const firstLine = firstLawLine(container);
+        if (firstLine && (container !== lastAppliedBody || firstLine !== lastAppliedFirstLine)) {
           shouldUpdate = true;
         }
       }
@@ -307,6 +328,16 @@ window.egovExt = window.egovExt || {};
       return;
     }
 
+    // 条・項・号の構造索引（例規内参照・定義語の範囲で使う）。横書き変換で号の「一」が「(1)」に
+    // 変わる前に読む必要があるので、最初に作る
+    if (ext.buildStructureIndex) {
+      try {
+        ext.buildStructureIndex(container);
+      } catch (e) {
+        console.error("egov-ext: Error building structure index:", e);
+      }
+    }
+
     // 横書き表記変換 (漢数字➔半角)
     if (ext.settings.horizontal && ext.applyHorizontalConversion) {
       try {
@@ -340,6 +371,16 @@ window.egovExt = window.egovExt || {};
         ext.enableRelatedReikiPreview();
       } catch (e) {
         console.error("egov-ext: Error enabling related reiki preview:", e);
+      }
+    }
+
+    // 当該例規内参照（第◯条・前条・前項各号等）の検出。
+    // 国の法令・他例規の印が付いたあと、括弧の薄字化・接続詞の色分けで本文が分割される前に行う
+    if (ext.settings.popup && ext.enableLocalRefs) {
+      try {
+        ext.enableLocalRefs();
+      } catch (e) {
+        console.error("egov-ext: Error enabling local references:", e);
       }
     }
 
@@ -408,6 +449,9 @@ window.egovExt = window.egovExt || {};
         console.error("egov-ext: Error initializing jump and TOC:", e);
       }
     }
+
+    lastAppliedBody = container;
+    lastAppliedFirstLine = firstLawLine(container);
 
     if (ext.globalDOMObserver) {
       ext.reconnectDOMObserver();

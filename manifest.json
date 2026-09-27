@@ -35,6 +35,7 @@
         "js/refer_popup.js",
         "js/external_law.js",
         "js/related_reiki.js",
+        "js/local_ref.js",
         "js/definition.js",
         "js/indent.js",
         "js/jump_toc.js",

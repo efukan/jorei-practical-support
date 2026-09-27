@@ -1,0 +1,329 @@
+/**
+ * tests/test_references_definitions.js
+ *
+ * 当該例規内参照（local_ref.js）と定義語（definition.js）の回帰テスト。
+ * 条例DBの2つの本文形式（g-reiki 形式の div[id^="l"]、d1-law 形式の div[id^="h:"]）を
+ * 実データの形に似せた断片で再現し、参照の検出・参照先の解決・定義語の抽出と塗りを検証する。
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('jsdom');
+const assert = require('assert');
+
+const ROOT = path.resolve(__dirname, '..');
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+// content.js（オーケストレーター）は自動で走り出すので読み込まない
+const scripts = manifest.content_scripts[0].js.filter(f => !f.endsWith('content.js'));
+
+let totalTests = 0;
+let passedTests = 0;
+
+async function runTest(name, fn) {
+  totalTests++;
+  try {
+    await fn();
+    console.log(`  ✓ ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ✗ ${name}`);
+    console.error(`    ${err.message}`);
+    throw err;
+  }
+}
+
+/**
+ * 本文HTMLを読み込んだページを作り、content.js と同じ順で各機能を適用する。
+ * @param {string} bodyHtml - 本文（#content の中身）
+ * @param {Object} [settings] - 設定の上書き
+ */
+async function setupPage(bodyHtml, settings = {}) {
+  const html = `<!DOCTYPE html><html><body>
+    <div class="reiki-detail"><div class="columns"><div id="content" class="column">${bodyHtml}</div></div></div>
+  </body></html>`;
+  const dom = new JSDOM(html, {
+    url: 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-000000-00000000',
+    pretendToBeVisual: true,
+    runScripts: 'outside-only'
+  });
+  const w = dom.window;
+  w.chrome = { storage: { sync: { get: async () => ({}), set: async () => {} } }, runtime: { onMessage: { addListener() {} } } };
+  w.fetch = async () => ({ ok: false, status: 599, json: async () => ({}), text: async () => '' });
+  w.requestIdleCallback = undefined;
+  scripts.forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  const ext = w.egovExt;
+  Object.assign(ext.settings, settings);
+
+  const container = ext.getLawBody();
+  ext.buildStructureIndex(container);
+  if (ext.settings.horizontal) ext.applyHorizontalConversion();
+  if (ext.settings.halfToFull) ext.applyHalfToFullConversion();
+  ext.enableExternalLawPreview();
+  ext.enableRelatedReikiPreview();
+  ext.enableLocalRefs();
+  await ext.extractDefinitionsAsync();
+  ext.enableDefinitionHighlighting();
+  // 直列化されたタスクがすべて終わるまで待つ
+  for (let i = 0; i < 200 && Object.values(ext.activeTasks).some(Boolean); i++) {
+    await new Promise(r => setTimeout(r, 5));
+  }
+  return { w, doc: w.document, ext };
+}
+
+/** 本文中の参照印（span.egov-ext-local-ref）の 文言→参照先ラベル の一覧。 */
+function localRefs(doc, root) {
+  return Array.from((root || doc).querySelectorAll('.egov-ext-local-ref')).map(el => [el.textContent, el.dataset.egovLocalLabel]);
+}
+
+/** d1-law 形式の行。 */
+const d1 = (id, text) => `<div id="h:${id}">${text}</div>`;
+/** g-reiki 形式の行（見出しは別の p）。 */
+const gr = (id, ...ps) => `<div><div id="l${id}">${ps.map(p => `<p>${p}</p>`).join('')}</div></div>`;
+
+const D1_BODY = [
+  d1('zA10:::0::1:', '○テスト町施設条例'),
+  d1('dH10:::0::1:', '目次'),
+  d1('dH52:::0::1:', '第１章　総則（第１条―第３条）'),
+  d1('hK20:::1:1', '<b>第１章</b>　総則'),
+  d1('hL10:::2:1a', '（目的）'),
+  d1('hL20:::2:1', '<b>第１条</b>　この条例は、施設の設置及び管理に関し必要な事項を定めるものとする。'),
+  d1('hL10:::2:2a', '（定義）'),
+  d1('hL20:::2:2', '<b>第２条</b>　この条例において、次の各号に掲げる用語の意義は、当該各号に定めるところによる。'),
+  d1('hL20:::2:2-1', '(１)　利用者　施設を利用する者'),
+  d1('hL20:::2:2-2', '(２)　管理者又は運営者　施設の管理を行う者'),
+  d1('hL20:::2:2-3', '(３)　個人番号カード　法第２条第７項に規定する個人番号カードをいう。'),
+  d1('hL10:::2:3a', '（使用の許可）'),
+  d1('hL20:::2:3', '<b>第３条</b>　利用者は、次の各号のいずれかに該当するときは、施設を使用することができない。'),
+  d1('hL20:::2:3-1', '(１)　第１条の目的に反するとき。'),
+  d1('hL20:::2:3-2', '(２)　前号に掲げるもののほか、管理上支障があるとき。'),
+  d1('hL20:::2:3-2p', '２　前項の規定にかかわらず、町長が認めるときは、この限りでない。この場合において、同項第２号の規定は、適用しない。'),
+  d1('hL20:::2:3-3p', '３　前２項の規定による許可の申請の手続は、第１条の規定の例により、第２項（第２号に係る部分に限る。）及び第１項第１号の規定によるものとする。'),
+  d1('hL10:::2:4a', '（使用料）'),
+  d1('hL20:::2:4', '<b>第４条</b>　利用者は、前条の許可を受けたときは、使用料（以下この条において「料金」という。）を納めなければならない。この場合において、料金は、地方自治法（昭和22年法律第67号。以下「法」という。）第225条及び第３項の規定によるほか、第２条第１号の者から徴収する。'),
+  d1('hL20:::2:4-2p', '２　料金の額は、次条第１項及び附則第２項の規定による額とし、「第３条第１項」とあるのは「第５条第１項」と読み替えるものとする。'),
+  d1('hL10:::2:5a', '（減免）'),
+  d1('hL20:::2:5', '<b>第５条</b>　町長は、料金を減免することができる。第１号被保険者については、同法第２条の規定を準用し、同条第１項の例による。'),
+  d1('hL20:::2:5-2p', '２　同法及び法の規定にかかわらず、法第１０条の規定は、適用しない。'),
+  d1('sO10:::0::1:', '附　則'),
+  d1('sL20:::1p', '１　この条例は、公布の日から施行する。'),
+  d1('sL20:::2p', '２　前項の規定にかかわらず、第４条の規定は、令和２年４月１日から施行する。'),
+  d1('kO10:X::0::1:', '附　則（令和３年条例第１号）'),
+  d1('kL20:X:1', '<b>第１条</b>　この条例は、公布の日から施行する。'),
+  d1('kL20:X:2', '<b>第２条</b>　附則第１条の規定にかかわらず、改正前の第３条の規定は、なおその効力を有する。')
+].join('');
+
+async function main() {
+  console.log('\n======================================================');
+  console.log('当該例規内参照・定義語 回帰テスト');
+  console.log('======================================================');
+
+  console.log('\n--- 1. 当該例規内参照の検出と解決 (local_ref.js) ---');
+  const p = await setupPage(D1_BODY);
+  const doc = p.doc;
+  const byId = (id) => doc.getElementById('h:' + id);
+
+  await runTest('条の見出しの番号は参照にしない（「第１条　この条例は…」）', () => {
+    assert.strictEqual(byId('hL20:::2:1').querySelectorAll('.egov-ext-local-ref').length, 0);
+  });
+
+  await runTest('目次の「（第１条―第３条）」は参照にしない', () => {
+    assert.strictEqual(byId('dH52:::0::1:').querySelectorAll('.egov-ext-local-ref').length, 0);
+  });
+
+  await runTest('号の中の「第１条」「前号」を、その条・同じ項の前の号に解決する', () => {
+    assert.deepStrictEqual(localRefs(doc, byId('hL20:::2:3-1')), [['第１条', '第１条']]);
+    assert.deepStrictEqual(localRefs(doc, byId('hL20:::2:3-2')), [['前号', '第３条第１項第１号']]);
+  });
+
+  await runTest('「前項」「同項第２号」を、直前に出た参照から解決する', () => {
+    assert.deepStrictEqual(localRefs(doc, byId('hL20:::2:3-2p')), [['前項', '第３条第１項'], ['同項第２号', '第３条第１項第２号']]);
+  });
+
+  await runTest('「前２項」、括弧の中の号（「第２項（第２号…）」）、列挙の続き（「及び第１項第１号」）', () => {
+    const refs = localRefs(doc, byId('hL20:::2:3-3p'));
+    assert.deepStrictEqual(refs, [
+      ['前２項', '第３条第１項及び第２項'],
+      ['第１条', '第１条'],
+      ['第２項', '第３条第２項'],
+      ['第１項第１号', '第３条第１項第１号']
+    ]);
+  });
+
+  await runTest('国の法令（「法第225条及び第３項」）の列挙の続きは自例規の参照にしない', () => {
+    const refs = localRefs(doc, byId('hL20:::2:4'));
+    assert.deepStrictEqual(refs, [['前条', '第３条'], ['第２条第１号', '第２条第１号']]);
+  });
+
+  await runTest('読替え規定の「」の中の文言は参照にしない。「次条第１項」「附則第２項」は解決する', () => {
+    const refs = localRefs(doc, byId('hL20:::2:4-2p'));
+    assert.deepStrictEqual(refs, [['次条第１項', '第５条第１項'], ['附則第２項', '附則第２項']]);
+  });
+
+  await runTest('「第１号被保険者」（複合語）と、「同法」に続く「同条」は参照にしない', () => {
+    assert.strictEqual(byId('hL20:::2:5').querySelectorAll('.egov-ext-local-ref').length, 0);
+    assert.strictEqual(byId('hL20:::2:5-2p').querySelectorAll('.egov-ext-local-ref').length, 0);
+  });
+
+  await runTest('条のない附則の「前項」は附則の項、附則の中の「第４条」は本則の条', () => {
+    assert.deepStrictEqual(localRefs(doc, byId('sL20:::2p')), [['前項', '附則第１項'], ['第４条', '第４条']]);
+  });
+
+  await runTest('改正附則の中の「附則第１条」はその附則自身の条。「改正前の第３条」は引かない', () => {
+    assert.deepStrictEqual(localRefs(doc, byId('kL20:X:2')), [['附則第１条', '附則第１条']]);
+  });
+
+  await runTest('吹き出しの中身は参照先の単位（項なら項の行と号）', () => {
+    const span = Array.from(byId('hL20:::2:3-2p').querySelectorAll('.egov-ext-local-ref')).find(e => e.textContent === '前項');
+    const content = p.ext.buildLocalRefPreview(span);
+    const text = content.textContent.replace(/\s+/g, '');
+    assert(text.includes('前項（第３条第１項）'), 'ヘッダーに名前で指した参照の行き先が出る');
+    assert(text.includes('次の各号のいずれかに該当するとき'), '第１項の本文が出る');
+    assert(text.includes('管理上支障があるとき'), '第１項の号も出る');
+    assert(!text.includes('町長が認めるとき'), '第２項は出ない');
+  });
+
+  await runTest('号が漢数字の項では、細分（イ）の下の「(1)」を号と取り違えない', async () => {
+    const body = [
+      gr('000000001', '<span>第1条</span>　<span>次の各号に掲げる額とする。</span>'),
+      gr('000000002', '一　甲の額'),
+      gr('000000003', 'イ　乙の額'),
+      gr('000000004', '(1)　丙の額'),
+      gr('000000005', '(2)　丁の額'),
+      gr('000000006', '二　戊の額'),
+      gr('000000007', '三　前号に掲げる額'),
+      gr('000000008', '2　前項第2号の額は、別に定める。')
+    ].join('');
+    const q = await setupPage(`<div id="primaryInner2">${body}</div>`);
+    const refs = localRefs(q.doc);
+    assert.deepStrictEqual(refs, [['次の各号', '第１条第１項各号'], ['前号', '第１条第１項第２号'], ['前項第２号', '第１条第１項第２号']]);
+  });
+
+  await runTest('条例DBのリンク（g-reiki 形式）は包まずに解決結果だけ持たせる', async () => {
+    const body = [
+      gr('000000001', '<span id="e1">(趣旨)</span>'),
+      gr('000000002', '<span>第1条</span>　<span>この条例は、趣旨を定める。</span>'),
+      gr('000000003', '<span>第2条</span>　<span><a href="#e1">前条</a>の規定は、第1条第1項に準じる。</span>')
+    ].join('');
+    const q = await setupPage(`<div id="primaryInner2">${body}</div>`);
+    const a = q.doc.querySelector('a[href="#e1"]');
+    assert.strictEqual(a.dataset.egovLocalLabel, '第１条');
+    assert.strictEqual(a.querySelectorAll('.egov-ext-local-ref').length, 0, 'リンクの中に印を重ねない');
+    assert(q.ext.localRefContains(a, q.doc.getElementById('e1')), 'リンク先（見出し）を含む条として解決される');
+  });
+
+  await runTest('参照条文プレビュー設定をOFFにすると印を外す', () => {
+    p.ext.disableLocalRefs();
+    assert.strictEqual(doc.querySelectorAll('.egov-ext-local-ref').length, 0);
+  });
+
+  console.log('\n--- 2. 定義語の抽出と塗り (definition.js) ---');
+  const defs = p.ext.definitionMap;
+
+  await runTest('定義の並びの号（「をいう」で終わらない号も）から語を読み、「A又はB」は2語にする', () => {
+    assert(defs.has('利用者'), '「(１)　利用者　施設を利用する者」');
+    assert(defs.has('管理者') && defs.has('運営者'), '「管理者又は運営者」を2語に分ける');
+    assert(defs.has('個人番号カード'), '「号」を含む語も定義語になる');
+  });
+
+  await runTest('「以下この条において「X」という」はその条にだけ効く', () => {
+    const def = defs.get('料金');
+    assert(def && def.scope && def.scope.size === 1, '範囲がその条だけ');
+    const inArt4 = byId('hL20:::2:4-2p').querySelectorAll('.egov-definition-word[data-word="料金"]').length;
+    const inArt5 = byId('hL20:::2:5').querySelectorAll('.egov-definition-word[data-word="料金"]').length;
+    assert(inArt4 > 0, '第４条では塗る');
+    assert.strictEqual(inArt5, 0, '第５条では塗らない');
+  });
+
+  await runTest('括弧の中に別の括弧書きが先にある宣言も読み、正式名称は括弧の直前の語', () => {
+    const def = defs.get('法');
+    assert(def, '「法」');
+    assert.strictEqual(def.formalName, '地方自治法');
+  });
+
+  await runTest('「同法」の「法」は塗らず、単独の「法」だけ塗る（「法第１０条」は国の法令の印に任せる）', () => {
+    const line = byId('hL20:::2:5-2p');
+    const marks = Array.from(line.querySelectorAll('.egov-definition-word'));
+    assert.strictEqual(marks.length, 1, '「同法及び法の規定」の2つめの「法」だけ');
+    assert.strictEqual(marks[0].previousSibling.textContent.slice(-2), '及び');
+  });
+
+  await runTest('「前項」「第１項」のような参照を定義語にしない（鉤括弧の無い形の厳しい判定）', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　この条例で文化財とは、有形の文化的所産をいう。'),
+      d1('hL20:::2:1-2p', '２　前項の所有者とは、文化財を所有する者をいう。'),
+      d1('hL20:::2:1-3p', '３　この条例において、次に掲げる用語の意義は、当該各号に定めるところによる。'),
+      d1('hL20:::2:1-3-1', '(１)　前項　前の項をいう。'),
+      d1('hL20:::2:1-3-2', '(２)　管理団体　文化財を管理する団体をいう。')
+    ].join(''));
+    const m = q.ext.definitionMap;
+    assert(m.has('文化財'), '「この条例で文化財とは」の前置きを外して「文化財」');
+    assert(!m.has('前項の所有者') && !m.has('前項'), '参照を含む語は採らない');
+    assert(m.has('管理団体'));
+  });
+
+  await runTest('他の機能の印でテキストが分かれていても、前後の字は行全体で見る（「南風原町」の「町」を塗らない）', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　この条例は、テスト町（以下「町」という。）の施設について定める。'),
+      d1('hL20:::2:2', '<b>第２条</b>　<span>テスト</span><span>町</span>の施設は、町が管理する。')
+    ].join(''));
+    const words = Array.from(q.doc.getElementById('h:hL20:::2:2').querySelectorAll('.egov-definition-word')).map(e => e.previousSibling ? e.previousSibling.textContent.slice(-1) : '');
+    assert.strictEqual(words.length, 1, '「町が」の1か所だけ塗る');
+  });
+
+  console.log('\n--- 3. 国の法令・他例規の名称の読み取り (utils.js / external_law.js / related_reiki.js) ---');
+
+  await runTest('前置きの複数字の助詞は1語として外す（「による改正前の地方税法」の先頭に「る」を残さない）', () => {
+    assert.strictEqual(p.ext.cleanPrefixFromLawName('による改正前の地方税法'), '地方税法');
+    assert.strictEqual(p.ext.cleanPrefixFromLawName('及び一般廃棄物処理条例'), '一般廃棄物処理条例', '「一般」の「一」を番号として外さない');
+    assert.strictEqual(p.ext.cleanPrefixFromLawName('百年記念館条例'), '百年記念館条例');
+  });
+
+  await runTest('改正前・廃止前の版の国の法令は引かず、改正法は法令番号があるときだけ題名全体で引く', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　この条例は、地方税法（昭和25年法律第226号）第１条の規定に基づき定める。'),
+      d1('hL20:::2:2', '<b>第２条</b>　前条の規定による改正前の地方税法第３条の規定は、なおその効力を有する。'),
+      d1('hL20:::2:3', '<b>第３条</b>　地方税法等の一部を改正する法律（令和６年法律第４号）第２条の規定による。'),
+      d1('hL20:::2:4', '<b>第４条</b>　地方税法等の一部を改正する法律第３条の規定による。')
+    ].join(''));
+    const names = (id) => Array.from(q.doc.getElementById('h:' + id).querySelectorAll('.egov-ext-law-ref')).map(e => e.dataset.lawName);
+    assert.deepStrictEqual(names('hL20:::2:2'), [], '「改正前の地方税法第３条」は引かない');
+    assert.deepStrictEqual(names('hL20:::2:3'), ['地方税法等の一部を改正する法律']);
+    assert.deepStrictEqual(names('hL20:::2:4'), [], '法令番号の無い改正法は特定できないので引かず、題名の中の「地方税法」も引かない');
+  });
+
+  await runTest('改正注記（「(令和四条例二六・追加)」）や地の文の切れ端（「規定する条例」）を他例規にしない', () => {
+    const excluded = p.ext._relatedReikiInternals.isExcludedReikiTitle;
+    assert(excluded('令和四条例', null, null));
+    assert(excluded('平成一九条例', null, null));
+    assert(excluded('規定する条例', null, '第１条'));
+    assert(excluded('きる規則', null, null));
+    assert(excluded('行つた改正前の町税条例', null, '第１条'));
+    assert(!excluded('テスト町職員の給与に関する条例', null, '第１条'), '正しい例規名は残す');
+    assert(!excluded('テスト町の基準を定める条例', null, '第１条'), '「を定める条例」は例規名の定型');
+  });
+
+  await runTest('この例規自身を指す略称（「改正後の◯◯条例（以下「新条例」という。）」）は例規内参照として引く', async () => {
+    const q = await setupPage([
+      d1('zA10:::0::1:', '○テスト町税条例'),
+      d1('hL20:::2:1', '<b>第１条</b>　町税の賦課は、この条例の定めるところによる。'),
+      d1('hL20:::2:2', '<b>第２条</b>　町税の税率は、別に定める。'),
+      d1('sO10:::0::1:', '附　則'),
+      d1('sL20:::1p', '１　この条例は、公布の日から施行する。'),
+      d1('kO10:X::0::1:', '附　則（令和３年条例第１号）'),
+      d1('kL20:X:1p', '１　この条例による改正後のテスト町税条例（以下「新条例」という。）の規定は、令和３年度分から適用する。'),
+      d1('kL20:X:2p', '２　新条例第２条の規定は、改正前のテスト町税条例（以下「旧条例」という。）第２条の規定にかかわらず適用する。')
+    ].join(''));
+    const line = q.doc.getElementById('h:kL20:X:2p');
+    assert.deepStrictEqual(localRefs(q.doc, line), [['第２条', '第２条']], '「新条例第２条」だけを自分の第２条として引く（「旧条例第２条」は引かない）');
+    assert.strictEqual(line.querySelectorAll('.egov-ext-related-reiki').length, 0, '「新条例」「旧条例」を他例規にしない');
+  });
+
+  console.log(`\n======================================================`);
+  console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
+  console.log(`======================================================\n`);
+}
+
+main().catch(err => {
+  console.error('Fatal references/definitions test error:', err);
+  process.exit(1);
+});

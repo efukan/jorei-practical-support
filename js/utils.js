@@ -221,21 +221,32 @@ window.egovExt = window.egovExt || {};
    * すべての非同期タスクを中断する関数
    */
   ext.cancelAllTasks = function() {
-    ext.cancelTask('horizontal');
-    ext.cancelTask('dim');
-    ext.cancelTask('definitionExtract');
-    ext.cancelTask('definitionHighlight');
-    ext.cancelTask('horizontal_leaf');
-    ext.cancelTask('horizontal_item');
-    ext.cancelTask('horizontal_para');
-    ext.cancelTask('halfToFull');
-    ext.cancelTask('half_to_full_leaf');
-    ext.cancelTask('conjunction');
-    ext.cancelTask('indent');
+    Object.keys(ext.activeTasks).forEach(ext.cancelTask);
   };
 
   /**
+   * 実行中のタスク（null なら空き）と、その後ろで順番を待つタスク。
+   *
+   * タスクは1つずつ順番に実行する。並走させると、各機能のチャンクが交互に走り、
+   * 同じ行を「括弧薄字化が先・国の法令検出が後」の順で処理することが起きる。
+   * 薄字化は括弧を別の span に切り出すので、「地方自治法（昭和22年法律第67号）第180条」が
+   * 1つのテキストノードでなくなり、条番号付きの引用として検出できなくなっていた
+   * （チャンクの大きさが機能ごとに違うため、長い条例の途中からだけ起き、他の機能の
+   * ON/OFF で検出件数が数十件単位で揺れた）。content.js の呼び出し順がそのまま
+   * 適用順になるよう、ここで直列化する。
+   */
+  let runningTask = null;
+  const pendingTasks = [];
+
+  function startNextPendingTask() {
+    if (runningTask || pendingTasks.length === 0) return;
+    runningTask = pendingTasks.shift();
+    runningTask.runNextChunk();
+  }
+
+  /**
    * 要素配列を指定サイズのチャンクに分割し、非同期かつ非ブロッキングで処理を実行する
+   * （他のタスクが実行中なら、その完了を待ってから始める）
    * @param {string} taskName - タスク識別名
    * @param {Array<HTMLElement>} items - 処理対象の要素配列
    * @param {Function} processFunc - 各要素に適用する個別処理関数
@@ -250,9 +261,23 @@ window.egovExt = window.egovExt || {};
     ext.activeTasks[taskName] = state;
 
     let index = 0;
+    let finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      if (ext.activeTasks[taskName] === state) {
+        ext.activeTasks[taskName] = null;
+      }
+      if (runningTask === state) {
+        runningTask = null;
+      }
+      if (onComplete) onComplete(state);
+      startNextPendingTask();
+    }
+
     function runNextChunk() {
       if (state.cancelled) {
-        if (onComplete) onComplete(state);
+        finish();
         return;
       }
 
@@ -264,7 +289,12 @@ window.egovExt = window.egovExt || {};
 
       const end = Math.min(index + chunkSize, items.length);
       for (let i = index; i < end; i++) {
-        processFunc(items[i]);
+        // 1要素の例外でタスクが終わらないと、後ろで待つ全タスクが止まるため、要素単位で握りつぶす
+        try {
+          processFunc(items[i]);
+        } catch (e) {
+          console.error(`egov-ext: Error in task "${taskName}":`, e);
+        }
       }
       index = end;
 
@@ -275,19 +305,20 @@ window.egovExt = window.egovExt || {};
 
       if (index < items.length) {
         if (window.requestIdleCallback) {
-          window.requestIdleCallback(runNextChunk);
+          // 描画やスクロールが続いて暇にならないページでも止まらないよう、上限を設ける
+          window.requestIdleCallback(runNextChunk, { timeout: 1000 });
         } else {
           setTimeout(runNextChunk, 0);
         }
       } else {
-        if (ext.activeTasks[taskName] === state) {
-          ext.activeTasks[taskName] = null;
-        }
-        if (onComplete) onComplete(state);
+        finish();
       }
     }
+    state.runNextChunk = runNextChunk;
 
-    runNextChunk();
+    // 空いていれば最初のチャンクをその場で処理する（短い条例は呼び出しの中で適用が終わる）
+    pendingTasks.push(state);
+    startNextPendingTask();
     return state;
   };
 
@@ -1246,9 +1277,12 @@ window.egovExt = window.egovExt || {};
     let name = rawLawName.replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]]+/g, '').trim();
 
     // 1. 先頭の一般的な接続詞・助詞・接頭辞・数字・空白・法令文脈指示語・前置動詞を除去
+    // 複数字の助詞（「による」「から」「より」）は1語として外す。1字ずつの文字クラスで外すと
+    // 「による改正前の地方税法」が「る改正前の地方税法」になり、名称の先頭に切れ端が残っていた。
+    // 漢数字は年月日・条項号の番号のときだけ外す（「一般廃棄物…」の「一」、「百年記念館」の「百年」を外さない）。
     // 「ただし，第1条中松山市体育施設条例第1条第1項の表…」のように、改正条文では
     // 「第◯条中」が例規名の直前に置かれる。これを残すと例規名の範囲がずれるため削ぐ。
-    const prefixMatch = name.match(/^(?:第[0-9０-９一二三四五六七八九十百千]+条中|及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|旧|新|前[項条段]の?|次[項条段]の?|同[項条段]の?|(?:全部|一部)?改正(?:した|された|に係る|の)?|(?:公布|施行|制定|廃止|定め)した|[0-9０-９一二三四五六七八九十百千とにはをがでのからより、\s　])+/);
+    const prefixMatch = name.match(/^(?:第[0-9０-９一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十百千]+)*(?:第[0-9０-９一二三四五六七八九十百千]+項)?(?:第[0-9０-９一二三四五六七八九十百千]+号)?中?|及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|旧|新|前[項条段]の?|次[項条段]の?|同[項条段]の?|(?:全部|一部)?改正(?:した|された|に係る|の)?|(?:公布|施行|制定|廃止|定め)した|による|により|によって|における|に係る|に基づく|に基づき|について|において|からの|までの|から|より|(?:[0-9０-９]+|[十百千]*[一二三四五六七八九〇][一二三四五六七八九十百千〇]*)[年月日]|[一二三四五六七八九十百千]+(?=[条項号])|[0-9０-９とにはをがでの、\s　])+/);
     if (prefixMatch) {
       name = name.substring(prefixMatch[0].length).replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]]+/g, '').trim();
     }

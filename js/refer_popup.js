@@ -352,30 +352,47 @@ window.egovExt = window.egovExt || {};
   }
 
   /**
-   * リンクに対応する参照条文プレビューを構築して表示する
-   * @param {HTMLAnchorElement} a - ホバーされたリンク要素
+   * 参照（条例DBのリンク、または local_ref.js が検出した span.egov-ext-local-ref）に対応する
+   * 参照条文プレビューを構築して表示する
+   * @param {HTMLElement} el - ホバーされた参照要素
    */
-  function showPreviewFor(a) {
-    const targetEl = resolveTargetElement(a);
-    if (!isPreviewableLink(a, targetEl)) return;
+  function showPreviewFor(el) {
+    const isLocalSpan = el.classList && el.classList.contains('egov-ext-local-ref');
+    let content = null;
+    let key;
+
+    if (isLocalSpan) {
+      if (!ext.buildLocalRefPreview) return;
+      content = ext.buildLocalRefPreview(el);
+      key = 'local:' + el.dataset.egovLocalTarget;
+    } else {
+      const targetEl = resolveTargetElement(el);
+      if (!isPreviewableLink(el, targetEl)) return;
+      key = el.href;
+      // 条例DBのリンクも条・項・号の単位で見せる。張られた先がこちらの解決と食い違うときは、リンクを正とする
+      if (el.dataset.egovLocalTarget && ext.buildLocalRefPreview && ext.localRefContains && ext.localRefContains(el, targetEl)) {
+        content = ext.buildLocalRefPreview(el);
+      }
+      if (!content) content = buildPreviewContent(targetEl, el);
+    }
+    if (!content) return;
 
     ext.tooltipEl = ext.ensurePopupEl(ext.tooltipEl, 'egov-ext-popup egov-ext-popup--reference egov-ext-tooltip');
 
     // 同じ参照先を表示中なら再構築しない（連続ホバー時のちらつきと無駄な再描画を防ぐ）
-    const key = a.href;
     if (ext.tooltipEl.dataset.activeKey === key && ext.tooltipEl.classList.contains('visible')) {
       return;
     }
     ext.tooltipEl.dataset.activeKey = key;
 
-    ext.setPopupContent(ext.tooltipEl, buildPreviewContent(targetEl, a));
+    ext.setPopupContent(ext.tooltipEl, content);
 
     // 横書き表記への変換は本文と表示を揃えるためプレビュー内にも適用する
     if (ext.settings.horizontal && ext.applyHorizontalConversion) {
       ext.applyHorizontalConversion(ext.tooltipEl);
     }
 
-    ext.positionPopup(ext.tooltipEl, a.getBoundingClientRect());
+    ext.positionPopup(ext.tooltipEl, el.getBoundingClientRect());
     ext.showPopup(ext.tooltipEl);
   }
 
@@ -398,6 +415,12 @@ window.egovExt = window.egovExt || {};
 
     document.body.addEventListener('mouseover', (e) => {
       if (!ext.settings.global || !ext.settings.popup) return;
+
+      const localRef = ext.getComposedTarget(e, '.egov-ext-local-ref');
+      if (localRef) {
+        hoverIntent.enter(localRef);
+        return;
+      }
 
       const a = ext.getComposedTarget(e, 'a');
       if (a && a.getAttribute('href') && a.getAttribute('href').includes('#')) {
@@ -426,7 +449,7 @@ window.egovExt = window.egovExt || {};
         return;
       }
 
-      const toA = related.closest ? related.closest('a') : null;
+      const toA = related.closest ? related.closest('a, .egov-ext-local-ref') : null;
       const toTooltip = (related === ext.tooltipEl) ||
                         (ext.tooltipEl.contains && ext.tooltipEl.contains(related));
 

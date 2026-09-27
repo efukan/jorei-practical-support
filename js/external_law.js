@@ -194,6 +194,27 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
+   * 「…等の一部を改正する法律」の題名。前置きの削ぎ落としは「を」で名称を切るため「改正する法律」だけが
+   * 残っていた（実データ60例規で144か所）。題名の形で読み直す。
+   */
+  const AMENDING_LAW_TITLE_REGEX = /((?:[一-龠々ァ-ヶー・0-9０-９]+(?:の|に関する|及び|並びに))*[一-龠々ァ-ヶー・0-9０-９]+の(?:一部|全部)を改正する(?:法律|政令|省令|府令))$/;
+
+  function isAmendingLawTitle(name) {
+    return /の(?:一部|全部)を改正する(?:法律|政令|省令|府令)$|^(?:一部|全部)?(?:を)?(?:改正|廃止)する(?:法律|政令|省令|府令)$/.test(name || '');
+  }
+
+  function recoverAmendingLawTitle(raw) {
+    const m = (raw || '').match(AMENDING_LAW_TITLE_REGEX);
+    return m ? m[1] : null;
+  }
+
+  /**
+   * 改正前・廃止前の版を指す語（「…による改正前の地方税法」「旧地方税法」）。
+   * 今の条文を見せると別の内容を見せることになるので、国の法令の印を付けない。
+   */
+  const OLD_VERSION_BEFORE_REGEX = /(?:改正前の|廃止前の|旧)$/;
+
+  /**
    * 条例本文コンテナを事前走査し、初回登場法令の公布番号と略称定義（「以下「法」という。」等）を学習する
    * @param {HTMLElement} container 
    */
@@ -210,9 +231,13 @@ window.egovExt = window.egovExt || {};
       const rawLawNum = match[2];
       const alias = match[3];
 
-      // 前置詞・地の文の削ぎ落とし
-      const cleanLawName = cleanPrefixFromLawName(rawLawName);
+      // 前置詞・地の文の削ぎ落とし（「改正後の」は今の法令なので外す）
+      const cleanLawName = cleanPrefixFromLawName(rawLawName).replace(/^.*?改正後の/, '');
       if (!cleanLawName || isLocalReikiOrExcludedLaw(cleanLawName, rawLawNum)) continue;
+      // 改正法は同じ題名が法令番号違いで多数あるので、名称で覚えない（引用の場で法令番号から引く）
+      if (isAmendingLawTitle(cleanLawName)) continue;
+      // 改正前・廃止前の版は今の法令ではないので覚えない（覚えると以後の「改正前の地方税法」が法令名として引かれる）
+      if (/(?:改正|廃止)前の/.test(cleanLawName)) continue;
 
       const normLawNum = ext.normalizeLawNum ? ext.normalizeLawNum(rawLawNum) : rawLawNum;
 
@@ -250,6 +275,8 @@ window.egovExt = window.egovExt || {};
       }
       const cleanLawName = rawLawName.trim();
       if (!cleanLawName || isLocalReikiOrExcludedLaw(cleanLawName, null)) continue;
+      // 改正前・廃止前の版の略称（「…による廃止前の農用地整備公団法（以下「旧公団法」という。）」）は覚えない
+      if (/(?:改正|廃止)前の/.test(cleanLawName)) continue;
 
       if (alias) {
         const cleanAlias = alias.trim();
@@ -951,6 +978,7 @@ window.egovExt = window.egovExt || {};
         let fullMatch = m[0];
         let rawLawWord = m[1];
         let prefixOffset = 0;
+        const originalLawWord = m[1];
         const prefixMatch = rawLawWord.match(/^(?:及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|旧|新|[とにはをがでのからより、\s　])+/);
         if (prefixMatch) {
           prefixOffset = prefixMatch[0].length;
@@ -1005,8 +1033,32 @@ window.egovExt = window.egovExt || {};
           fullMatch = fullMatch.substring(cutLen);
         }
 
+        // 「改正後の租税特別措置法」は今の法令なので「改正後の」を外す
+        const afterVersion = rawLawWord.match(/^.*?改正後の/);
+        if (afterVersion && afterVersion[0].length < rawLawWord.length) {
+          prefixOffset += afterVersion[0].length;
+          rawLawWord = rawLawWord.substring(afterVersion[0].length);
+          fullMatch = fullMatch.substring(afterVersion[0].length);
+        }
+
+        // 「…等の一部を改正する法律」は題名全体を読み直す。題名が同じ改正法は多数あるので、
+        // 法令番号が書かれていないものは引かない
+        if (isAmendingLawTitle(rawLawWord)) {
+          const title = recoverAmendingLawTitle(originalLawWord);
+          if (!title || !extractedLawNum) continue;
+          prefixOffset = originalLawWord.length - title.length;
+          rawLawWord = title;
+          fullMatch = m[0].substring(prefixOffset);
+        }
+
         const matchStart = m.index + prefixOffset;
         const matchEnd = matchStart + fullMatch.length;
+
+        // 改正前・廃止前の版の引用は引かない。直後の「同法」も同じ版を指すので文脈を切る
+        if (OLD_VERSION_BEFORE_REGEX.test(text.slice(Math.max(0, matchStart - 5), matchStart)) || /(?:改正|廃止)前の/.test(rawLawWord)) {
+          ext.externalLawState.lastExtLawRef = null;
+          continue;
+        }
 
         // 1文字の略称（法、令等）の場合、直前が漢字（方法、工法、命令等）なら除外
         if (rawLawWord.length === 1 && matchStart > 0) {
@@ -1095,6 +1147,14 @@ window.egovExt = window.egovExt || {};
             if (/[\u4e00-\u9faf]/.test(prevChar)) {
               continue;
             }
+          }
+          // 改正前・廃止前の版の言及は引かない
+          if (OLD_VERSION_BEFORE_REGEX.test(text.slice(Math.max(0, matchStart - 5), matchStart))) {
+            continue;
+          }
+          // 改正法の題名の一部（「地方税法等の一部を改正する法律」の「地方税法」）は引かない
+          if (/^等?の(?:一部|全部)を改正する/.test(text.slice(matchEnd, matchEnd + 12))) {
+            continue;
           }
 
           const knownData = ext.externalLawState.knownLaws.get(rawMatch) || null;

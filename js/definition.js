@@ -20,11 +20,44 @@ window.egovExt = window.egovExt || {};
    */
   ext.definitionTooltipEventsAdded = false;
 
-  // 定義語抽出パターン用の正規表現を定数化（スコープ定数）
-  const INLINE_DEFINITION_REGEX = /[（(](?:(?!以下)[\s\S])*?以下(?:単に)?「([^」]+)」と(?:いう|総称する|いい)[^）)]*?[）)]/g;
-  const CLAUSE_DEFINITION_REGEX = /「([^」]+)」とは、(?:[^。]|（(?:[^（）]|（[^（）]*?）)*?）|\((?:[^()]|\([^()]*?\))*?\))*?をい(?:う|い)/g;
+  /*
+    定義語の規則（宣言の形・語として採るか・宣言の効く範囲・本文で塗ってよいか）は、
+    国の法令の読み方と同じにしてある。条例も法令と同じ法制執務の書き方で定義語を宣言するため。
+  */
+
+  /**
+   * 定義語の宣言（鉤括弧「」）の形。
+   * - 「以下「X」という」（「以下この条において」「以下単に」「と総称する」「といい」も）
+   * - 「次項において「X」という」「この条例において「X」という」
+   * - 「「X」とは、…をいう」（読点は求めない。「「A」とは…を、「B」とは…をいう」の形があるため）
+   *
+   * 以前は「（…以下「X」という。）」の括弧を丸ごと求めていたため、括弧の中に別の括弧書きが
+   * 先にある宣言（「協議会（国民健康保険法（…。以下「法」という。）第11条…。以下「協議会」という。）」）や、
+   * 「以下この条において「X」という」「次項において「X」という」を取りこぼしていた
+   * （実データ60例規で、本則の鉤括弧の宣言の約3割）。
+   */
+  const DECL_REGEXPS = [
+    /以下(?:[^「」。]{0,30}?において)?(?:単に)?「([^「」]{1,60}?)」と(?:いう|いい|総称する|総称し)/g,
+    /において(?:単に)?「([^「」]{1,60}?)」と(?:いう|いい|総称する|総称し)/g,
+    /「([^「」]{1,60}?)」とは/g
+  ];
+
+  /**
+   * 鉤括弧を使わない「Xとは、…をいう」。語の境目が決まらないので、厳しい判定（isDefinitionTerm）を通るものだけ採る。
+   */
   const CLAUSE_DEFINITION_NO_QUOTES_REGEX = /(?:^|[、　\s])([^　\s（「”、。]+)とは、(?:[^。]|（(?:[^（）]|（[^（）]*?）)*?）|\((?:[^()]|\([^()]*?\))*?\))*?をい(?:う|い)/g;
-  const ITEM_LIST_DEFINITION_REGEX = /(?:^|\s)[　\s]*(?:[一二三四五六七八九十百]+|イ|ロ|ハ|ニ|ホ|ヘ|ト|チ|リ|ヌ|ル|ヲ|[0-9\uff10-\uff19]+|[\(（][0-9a-zA-Z\uff10-\uff19\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u30a4\u30ed\u30cf\u30cb\u30db\u30d8\u30c8\u30c1\u30ea\u30cc\u30eb\u30f2\u30f3]+[\)）])[　\s]+([^　\s（「]+)[　\s]+[\s\S]+?をい(?:う|い)/g;
+
+  /** 「Xとは」の前に付く、定義の場所を言う前置き（「この条例で文化財とは」の「この条例で」）。 */
+  const DEFINITION_LEAD_PREFIX_REGEX = /^(?:この|本)(?:条例|規則|規程|要綱|条|章|節)(?:で|において|中)、?/;
+
+  /** 号の一覧が定義の並び（「次の各号に掲げる用語の意義は、当該各号に定めるところによる。」）であることを示す前置き。 */
+  const COLUMN_LEAD_REGEX = /用語の(?:意義|定義)|次の各号に掲げる用語|次に掲げる用語/;
+
+  /** 号の行頭（「(１)」「（1）」「一」、枝番「(１)の２」）。 */
+  const ITEM_LINE_HEAD_REGEX = /^[\s　]*(?:[（(](?:[0-9０-９]+|[一二三四五六七八九十百]+)[）)](?:の[0-9０-９一二三四五六七八九十]+)*|[一二三四五六七八九十百]+(?:の[一二三四五六七八九十]+)*(?=[\s　]))[\s　]*/;
+
+  /** 号の細分（ア・イ、(ア)）の行頭。定義の並びの途中に出ても並びは続く。 */
+  const SUBITEM_LINE_HEAD_REGEX = /^[\s　]*(?:[（(][ア-ン][）)]|[ア-ン][\s　])/;
 
   // 定義語として登録しない一文字のメタ文字や数字など（法・令は略称定義されるため除外解除）
   const INVALID_DEFINITION_WORDS = new Set([
@@ -34,173 +67,303 @@ window.egovExt = window.egovExt || {};
   ]);
 
   // 号・項番号やその枝番などのインデックス表現を除外するための正規表現
-  const ITEM_MARKER_REGEX = /^[()（）0-9\uff10-\uff19a-zA-Z\uff41-\uff5a\uff21-\uff3a\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u30a4\u30ed\u30cf\u30cb\u30db\u30d8\u30c8\u30c1\u30ea\u30cc\u30eb\u30f2の]+$/;
+  const ITEM_MARKER_REGEX = /^[()（）0-9０-９a-zA-Zａ-ｚＡ-Ｚ一二三四五六七八九十百イロハニホヘトチリヌルヲの]+$/;
 
   /**
-   * 抽出された定義語をキャッシュマップに安全に登録するヘルパー関数
+   * 定義語らしさの判定。
+   *
+   * 書き手が鉤括弧で名指しした語（declared）は形では疑わない（「第１号被保険者」「個人識別符号」のように
+   * 「第」で始まる語や「号」を含む語も正しい定義語）。句読点・括弧を含むものだけ落とす。
+   * 鉤括弧の無い形（号の並び・「Xとは」）は語の境目が推測なので、短い名詞句であることを求める。
+   * 求めていなかったため、「前項」「第１項」「前項各号の保育内容支援連携協力者」「第47条の3」が定義語になっていた。
+   */
+  function isDefinitionTerm(term, declared) {
+    const t = (term || '').trim();
+    if (!t || /[、。（）「」()\s　]/.test(t)) return false;
+    if (declared) return true;
+    if (t.length > 20) return false;
+    if (/(?:とき|場合|もの|こと)$/.test(t)) return false;
+    if (/^(?:次|前|第|同|当該|附則|付則|別表|この|その)/.test(t)) return false;
+    // 条・項・号の参照を含む語（「前項の所有者」「第１項第２号」）は落とす。「個人番号カード」の「号」は落とさない
+    if (/(?:第[0-9０-９〇一二三四五六七八九十百]+|[前次同各])[条項号]|規定|附則/.test(t)) return false;
+    if (/^[0-9０-９]/.test(t)) return false;
+    return true;
+  }
+
+  /**
+   * 抽出された定義語をキャッシュマップに安全に登録するヘルパー関数。
+   *
+   * 同じ語でも効く範囲の違う宣言（「以下この条において「担当者」という」が条ごとにある等）は、
+   * 別の定義として variants に持つ。本文ではその行に効く定義を選んで塗る。
    */
   const addDefinition = (word, data) => {
     if (!word) return;
-    if (word.length === 1 && (INVALID_DEFINITION_WORDS.has(word) || /^[0-9\uff10-\uff19a-zA-Z\uff41-\uff5a\uff21-\uff3a]$/.test(word))) {
+    if (word.length === 1 && (INVALID_DEFINITION_WORDS.has(word) || /^[0-9０-９a-zA-Zａ-ｚＡ-Ｚ]$/.test(word))) {
       return;
     }
     if (ITEM_MARKER_REGEX.test(word)) {
       return;
     }
+    data.word = word;
+    data.scope = data.scope || null;
     const existing = ext.definitionMap.get(word);
-    if (existing) {
-      if (!existing.elements) {
-        existing.elements = [existing.element];
-      }
-      if (data.element && !existing.elements.includes(data.element)) {
-        existing.elements.push(data.element);
-      }
-      if (data.formalName && !existing.formalName) {
-        existing.formalName = data.formalName;
-      }
-    } else {
+    if (!existing) {
       data.elements = data.element ? [data.element] : [];
+      data.variants = [];
+      data.key = word;
       ext.definitionMap.set(word, data);
+      return;
     }
+    const all = [existing].concat(existing.variants);
+    const sameScope = all.find(d => sameScopeSet(d.scope, data.scope));
+    if (sameScope) {
+      if (data.element && !sameScope.elements.includes(data.element)) {
+        sameScope.elements.push(data.element);
+      }
+      if (data.formalName && !sameScope.formalName) {
+        sameScope.formalName = data.formalName;
+      }
+      return;
+    }
+    data.elements = data.element ? [data.element] : [];
+    data.key = `${word}#${existing.variants.length + 1}`;
+    existing.variants.push(data);
   };
 
-  /**
-   * パターン1：インライン略称型定義の抽出（例: 「...以下「法」という。」）
-   */
-  function parseInlineDefinition(text, contextEl) {
-    INLINE_DEFINITION_REGEX.lastIndex = 0;
-    let match;
-    while ((match = INLINE_DEFINITION_REGEX.exec(text)) !== null) {
-      const definedWord = match[1].replace(/[\s　]+/g, '');
-      if (definedWord) {
-        // 括弧の直前にある被定義語（正式名称）を抽出
-        let formalName = '';
-        const textBefore = text.substring(0, match.index);
-        const formalMatch = textBefore.match(/([一-龠ぁ-んァ-ヶa-zA-Z0-9ー]+)\s*$/);
-        if (formalMatch) {
-          formalName = formalMatch[1].trim();
-        }
+  function sameScopeSet(a, b) {
+    if (!a || !b) return !a && !b;
+    if (a.size !== b.size) return false;
+    for (const x of a) if (!b.has(x)) return false;
+    return true;
+  }
 
-        addDefinition(definedWord, {
-          source: getSourceClauseNumber(contextEl),
-          element: contextEl,
-          pattern: 1,
-          formalName: formalName
-        });
-      }
-    }
+  /** 定義語の鍵（'施策' / '担当者#2'）から定義を引く。 */
+  function getDefinitionByKey(key) {
+    if (!key) return null;
+    const word = key.replace(/#\d+$/, '');
+    const primary = ext.definitionMap.get(word);
+    if (!primary) return null;
+    if (primary.key === key) return primary;
+    return primary.variants.find(v => v.key === key) || primary;
+  }
+  ext.getDefinitionByKey = getDefinitionByKey;
+
+  /* ------------------------------------------------------------------ */
+  /* 宣言の効く範囲                                                       */
+  /* ------------------------------------------------------------------ */
+
+  const SCOPE_N = '[0-9０-９〇一二三四五六七八九十百千]+';
+
+  /** 宣言「X」（start は「の位置）の前の「…において」の句。無ければ null（＝この例規の全体）。 */
+  function declScopePhrase(text, start) {
+    const head = text.slice(Math.max(0, start - 80), start);
+    const m = head.match(/において、?(?:単に)?$/);
+    return m ? phraseBefore(head, m.index) : null;
+  }
+
+  /** 定義の並びの前置き（「この条において次の各号に掲げる用語の意義は」）の範囲を言う句。 */
+  function columnScopePhrase(lead) {
+    const m = lead.match(/において、?(?:次の各号|次|同項各号|前項各号|各号)に掲げる用語の(?:意義|定義)/);
+    return m ? phraseBefore(lead, m.index) : null;
+  }
+
+  /** text の end より前、文や括弧の切れ目までの句。 */
+  function phraseBefore(text, end) {
+    const p = text.slice(Math.max(0, end - 80), end);
+    const cut = Math.max(p.lastIndexOf('。'), p.lastIndexOf('「'), p.lastIndexOf('」'), p.lastIndexOf('（'), p.lastIndexOf('）'), p.lastIndexOf('('), p.lastIndexOf(')'));
+    return p.slice(cut + 1).replace(/^[、\s　]+/, '');
   }
 
   /**
-   * パターン2：明示定義型定義の抽出（例: 「...とは、...をいう。」）
+   * 「…において」の句から、宣言の効く条の集まり（条ID の Set）を読む。null はこの例規の全体。
+   *
+   * 「以下この条において「X」という」のような範囲を限った宣言を全体に塗ると、関係のない条の
+   * ふつうの言葉が定義語の色になり、ホバーすると別の条の定義が出る（「担当者」「期間」「利用者等」）。
+   * 条・項・号を限った宣言は条までを範囲にする（同じ条の中で別の意味に使われることはまず無い）。
+   * 章・節は、その章・節の条。**読めない書き方は全体に倒す**——狭く読み違えて色が消えるほうが悪い。
+   *
+   * @param {string|null} phrase
+   * @param {Object|null} info - 宣言のある行の構造情報（ext.structureInfoFor）
+   * @returns {Set<string>|null}
    */
-  function parseClauseDefinition(text, contextEl) {
-    // 引用符あり
-    CLAUSE_DEFINITION_REGEX.lastIndex = 0;
-    let match;
-    while ((match = CLAUSE_DEFINITION_REGEX.exec(text)) !== null) {
-      const definedWord = match[1].replace(/[\s　]+/g, '');
-      if (definedWord) {
-        addDefinition(definedWord, {
-          source: getSourceClauseNumber(contextEl),
-          element: contextEl,
-          pattern: 2
-        });
-      }
+  function readDefScope(phrase, info) {
+    if (!phrase || !info || !info.article) return null;
+    const p = phrase.replace(/^以下/, '').trim();
+    if (!p || /^(?:この|本)(?:条例|規則|規程|要綱|告示|訓令)$/.test(p)) return null;
+    const index = ext.localRefState && ext.localRefState.index;
+    if (!index) return null;
+    const art = info.article;
+    const list = index.realms.get(art.realm) || [];
+    const out = new Set();
+
+    const divMatch = p.match(/^(?:この|本)(編|章|節|款|目)$/);
+    if (divMatch) {
+      const div = art.divs.slice().reverse().find(d => d.unit === divMatch[1]);
+      if (!div) return null;
+      list.forEach(a => { if (a.divs.some(d => d.id === div.id)) out.add(a.id); });
+      return out.size ? out : null;
     }
 
-    // 引用符なし
-    CLAUSE_DEFINITION_NO_QUOTES_REGEX.lastIndex = 0;
-    while ((match = CLAUSE_DEFINITION_NO_QUOTES_REGEX.exec(text)) !== null) {
-      const definedWord = match[1].replace(/[\s　]+/g, '');
-      if (definedWord) {
-        addDefinition(definedWord, {
-          source: getSourceClauseNumber(contextEl),
-          element: contextEl,
-          pattern: 2
-        });
+    // 条の中を指す語（この条・この項・次項・第３項・同号・この表・当該各号 等）は、宣言のある条
+    const HERE_REGEX = new RegExp(`^(?:(?:この|本)(?:条|項|号|表)|(?:前|次|同)(?:項|号|表)|第${SCOPE_N}項(?:第${SCOPE_N}号)?|第${SCOPE_N}号|当該各号|各号|[ア-ン](?=$|、|及び|並びに|から|まで))`);
+    const ARTICLE_REGEX = new RegExp(`^([附付]則)?第(${SCOPE_N})条((?:の${SCOPE_N})*)`);
+    const readOne = (q) => {
+      let m;
+      if ((m = q.match(HERE_REGEX))) return { at: art.pos, len: m[0].length };
+      if ((m = q.match(/^(次|前)条/))) return { at: art.pos + (m[1] === '次' ? 1 : -1), len: 2 };
+      if ((m = q.match(ARTICLE_REGEX))) {
+        const key = ext._localRefInternals.numKey(m[2], m[3]);
+        const target = key ? index.articles.get(`${m[1] ? 's1' : 'm'}/${key}`) : null;
+        if (!target || target.realm !== art.realm) return null;
+        return { at: target.pos, len: m[0].length };
       }
-    }
-  }
-
-  /**
-   * パターン3：号・箇条書き定義型定義の抽出（例: 「(1) 空家等 ... をいう。」）
-   */
-  function parseItemListDefinition(text, contextEl) {
-    ITEM_LIST_DEFINITION_REGEX.lastIndex = 0;
-    let match;
-    while ((match = ITEM_LIST_DEFINITION_REGEX.exec(text)) !== null) {
-      const definedWord = match[1].replace(/[\s　]+/g, '');
-      if (definedWord) {
-        addDefinition(definedWord, {
-          source: getSourceClauseNumber(contextEl),
-          element: contextEl,
-          pattern: 3
-        });
-      }
-    }
-  }
-
-  /**
-   * パターン3b：号・箇条書き定義型（スペースなし・span分割型フォールバック）
-   */
-  function parseFragmentedSpanDefinition(el, contextEl) {
-    const getLeafTexts = (element) => {
-      const leaves = [];
-      const walk = (node) => {
-        if (node.nodeType === 3) { // TEXT_NODE
-          const val = node.nodeValue || '';
-          const t = val.trim();
-          if (t) leaves.push({ text: t, node: node });
-        } else if (node.nodeType === 1) { // ELEMENT_NODE
-          if (node.classList && node.classList.toString().includes('egov-')) {
-            return;
-          }
-          if (node.childNodes.length === 0) {
-            const t = node.textContent.trim();
-            if (t) leaves.push({ text: t, node: node });
-          } else {
-            for (let child of node.childNodes) {
-              walk(child);
-            }
-          }
-        }
-      };
-      walk(element);
-      return leaves;
+      return null;
     };
 
-    const leaves = getLeafTexts(el);
-    if (leaves.length >= 2) {
-      const itemNumberRegex = /^[\(（]?[0-9\uff10-\uff19a-zA-Z\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u30a4\u30ed\u30cf]+[\)）]?$/;
-      if (itemNumberRegex.test(leaves[0].text)) {
-        const rawWord = leaves[1].text;
-        
-        // もし定義語候補のテキストの中にスペースが含まれている場合、
-        // 最初のスペースの手前までを定義語とし、残りを説明文とする
-        let definedWord = rawWord;
-        let remainingFromWord = '';
-        const spaceMatch = rawWord.match(/[\s　]+/);
-        if (spaceMatch) {
-          const idx = spaceMatch.index;
-          definedWord = rawWord.substring(0, idx);
-          remainingFromWord = rawWord.substring(idx + spaceMatch[0].length);
-        }
-        
-        const remainingText = remainingFromWord + leaves.slice(2).map(l => l.text).join('');
-        
-        if (definedWord && definedWord.length > 1 && definedWord.length < 20 && 
-            !definedWord.match(/[\(\)（）「」『』、。・]/) && 
-            !definedWord.match(/[\s　]/) && 
-            remainingText.match(/をい(?:う|い)/)) {
-          addDefinition(definedWord, {
-            source: getSourceClauseNumber(contextEl),
-            element: contextEl,
-            pattern: 3
-          });
-        }
+    let rest = p;
+    let from = null;
+    while (rest) {
+      const one = readOne(rest);
+      if (!one || one.at < 0 || one.at >= list.length) return null;
+      rest = rest.slice(one.len).replace(new RegExp(`^(?:第${SCOPE_N}(?:項|号))+`), '');
+      if (from !== null) {
+        if (!rest.startsWith('まで')) return null;
+        const [a, b] = from <= one.at ? [from, one.at] : [one.at, from];
+        for (let k = a; k <= b; k++) out.add(list[k].id);
+        rest = rest.slice(2);
+        from = null;
+      } else if (rest.startsWith('から')) {
+        from = one.at;
+        rest = rest.slice(2);
+        continue;
+      } else {
+        out.add(list[one.at].id);
       }
+      if (!rest) break;
+      const sep = rest.match(/^(?:、|及び|並びに)/);
+      if (!sep) return null;
+      rest = rest.slice(sep[0].length);
     }
+    return from === null && out.size ? out : null;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 宣言の読み取り                                                       */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * 宣言の括弧の直前にある正式名称（「国民健康保険運営協議会（…以下「協議会」という。）」の「国民健康保険運営協議会」）。
+   * 漢字・カタカナ・英数だけの連なりに限る（ひらがなを許すと「…に応じそれぞれ当該各号に定める額以上のもの」のような
+   * 地の文まで正式名称として出ていた）。法令の略称（「法」）は国の法令の学習結果から正式名称を引く。
+   */
+  function findFormalName(text, quoteStart, word) {
+    const aliases = ext.externalLawState && ext.externalLawState.aliases;
+    // 宣言を囲む括弧の開き位置を、先頭から括弧の対応を数えて求める（括弧の中の「。」で止まらないように）
+    const stack = [];
+    for (let k = 0; k < quoteStart; k++) {
+      const c = text[k];
+      if (c === '（' || c === '(') stack.push(k);
+      else if ((c === '）' || c === ')') && stack.length) stack.pop();
+    }
+    if (stack.length === 0) return '';
+    const before = text.slice(0, stack[stack.length - 1]).replace(/[\s　]+$/, '');
+    // 「個人情報の保護に関する法律（…以下「法」という。）」のように、ひらがなを含む法令名は
+    // 国の法令の学習結果と括弧の前の文字列が一致するときだけ採る
+    const lawName = aliases && aliases.get(word);
+    if (lawName && before.endsWith(lawName)) return lawName;
+    const m = before.match(/([一-鿿々ァ-ヶーＡ-Ｚａ-ｚA-Za-z0-9０-９・]{2,40})$/);
+    return m && m[1] !== word ? m[1] : '';
+  }
+
+  /**
+   * 1行の鉤括弧の宣言を読む。同じ括弧が複数の形に当たる（「以下この条において「X」という」）ので、括弧の位置で1つにする。
+   */
+  function parseQuotedDeclarations(text, contextEl, info) {
+    const seen = new Set();
+    DECL_REGEXPS.forEach((re, formIdx) => {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        const open = m.index + m[0].indexOf('「');
+        if (seen.has(open)) continue;
+        seen.add(open);
+        const word = m[1].replace(/[\s　]+/g, '');
+        if (!isDefinitionTerm(word, true)) continue;
+        const scope = readDefScope(declScopePhrase(text, open), info);
+        addDefinition(word, {
+          source: sourceLabelFor(contextEl, info),
+          element: contextEl,
+          // 「以下「X」という」「…において「X」という」は宣言より後にだけ効く。「「X」とは」は範囲の全体
+          pattern: formIdx === 2 ? 2 : 1,
+          after: formIdx !== 2,
+          formalName: formIdx === 2 ? '' : findFormalName(text, open, word),
+          scope
+        });
+      }
+    });
+  }
+
+  /**
+   * 鉤括弧の無い「Xとは、…をいう」。
+   */
+  function parseUnquotedClauseDefinition(text, contextEl, info) {
+    CLAUSE_DEFINITION_NO_QUOTES_REGEX.lastIndex = 0;
+    let m;
+    while ((m = CLAUSE_DEFINITION_NO_QUOTES_REGEX.exec(text)) !== null) {
+      const word = m[1].replace(/[\s　]+/g, '').replace(DEFINITION_LEAD_PREFIX_REGEX, '');
+      if (!isDefinitionTerm(word, false)) continue;
+      addDefinition(word, {
+        source: sourceLabelFor(contextEl, info),
+        element: contextEl,
+        pattern: 2,
+        scope: null
+      });
+    }
+  }
+
+  /**
+   * 定義の並びの号（「(１)　実施機関　市長、教育委員会…をいう。」）から語を読む。
+   * 語と意義のあいだは全角空白。空白が無い（語と意義が別の span に分かれている）ときは、
+   * 号の番号の次のテキスト片を語とみなす。「A又はB　それぞれ…」は2つの語にする。
+   */
+  function parseColumnItem(el, text, contextEl, info, scope) {
+    const body = text.replace(ITEM_LINE_HEAD_REGEX, '');
+    let term = '';
+    const sp = body.match(/^([^\s　]+)[\s　]+\S/);
+    if (sp) {
+      term = sp[1];
+    } else {
+      const leaves = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        const t = (n.nodeValue || '').trim();
+        if (t) leaves.push(t);
+      }
+      if (leaves.length >= 3 && /^[（(]?[0-9０-９一二三四五六七八九十]+[）)]?$/.test(leaves[0])) term = leaves[1];
+    }
+    if (!term) return;
+    // 「「X」とは」で書かれた号は鉤括弧の宣言として読み済み
+    if (/[「」]/.test(term)) return;
+    const parts = term.split(/又は|及び/);
+    const terms = parts.length > 1 && parts.every(t => isDefinitionTerm(t, false)) ? parts : [term];
+    terms.forEach(t => {
+      if (!isDefinitionTerm(t, false)) return;
+      addDefinition(t, {
+        source: sourceLabelFor(contextEl, info),
+        element: contextEl,
+        pattern: 3,
+        scope
+      });
+    });
+  }
+
+  /**
+   * 定義のある行の出典（「第２条第１項第３号」）。構造索引から作る。索引で引けない行だけ従来の走査に頼る。
+   */
+  function sourceLabelFor(contextEl, info) {
+    if (info && info.article && ext.structureLabel) return ext.structureLabel(info);
+    return getSourceClauseNumber(contextEl);
   }
 
   /**
@@ -397,66 +560,174 @@ window.egovExt = window.egovExt || {};
     return articleText + paragraphText + itemText;
   }
 
+  /** 定義語の抽出・塗りで対象外にする自作UI。 */
+  const DEFINITION_UI_EXCLUDE = '.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container';
+
   /**
    * 条例Webアーカイブデータベースの本文から定義語および定義文・出典番号を抽出し、メモリ上に保持する関数（非同期チャンク分割版）
+   *
+   * 親の行 div の textContent をまとめて読むと、見出しと本文が連結して判定が壊れる自治体があるため、
+   * 末端ブロック（p 等）の単位で読む。
    * @returns {Promise<void>}
    */
   ext.extractDefinitionsAsync = async function(targetContainer = null) {
     if (!targetContainer) {
       ext.definitionMap.clear();
     }
- 
+
     const container = targetContainer || ext.getLawBody();
     if (!container) return;
- 
-    let elements = ext.deepQuerySelectorAll(container, ext.LAW_LINE_SELECTOR);
+
+    let elements = ext.collectLeafBlocks(container, {
+      excludedSelector: DEFINITION_UI_EXCLUDE,
+      isPartialTarget: !!targetContainer
+    });
     if (!elements || elements.length === 0) {
-      elements = Array.from(container.children).length > 0 ? Array.from(container.children) : [container];
+      elements = [container];
     }
     let isBodyStarted = false;
     let isSupplProvisionReached = false;
-    
+    let indexReady = false;
+    // 定義の並び（「次の各号に掲げる用語の意義は」に続く号）の中なら、その範囲（null は全体）。外なら undefined
+    let columnScope;
+
     await ext.runTaskInChunksPromise('definitionExtract', elements, (el) => {
+      // 構造索引は順番待ちの末に作る（横書き変換等が済んだ本文を読むため）
+      if (!indexReady) {
+        indexReady = true;
+        if (!targetContainer && ext.ensureStructureIndex) ext.ensureStructureIndex(container);
+      }
       if (isSupplProvisionReached) return;
 
       const text = el.textContent;
       if (!text) return;
-      
+
       const trimmedText = text.trim();
-      
+      if (!trimmedText) return;
+
       // 本則の開始（第〇条）を検知した後にのみ、附則による早期打ち切りを有効にする
       // ※見出しカッコ（例: (手数料の徴収)第一条 ）が前置されている場合にも対応
-      if (!isBodyStarted && /^(?:[\(（].+?[\)）])?\s*第[0-9\uff10-\uff19一二三四五六七八九十百千万]+条/.test(trimmedText)) {
+      if (!isBodyStarted && /^(?:[\(（].+?[\)）])?\s*第[0-9０-９一二三四五六七八九十百千万]+条/.test(trimmedText)) {
         isBodyStarted = true;
       }
-      
+
       // 「附則」または「付則」の開始要素に遭遇した場合、本則の終了とみなし、それ以降の定義語抽出を打ち切る
       if (isBodyStarted && /^(?:附|付)[　\s]*則/.test(trimmedText)) {
         isSupplProvisionReached = true;
         return;
       }
-      
+
       const contextEl = el.closest(ext.LAW_LINE_SELECTOR) || el;
-      
-      // パターン1：インライン略称型
-      parseInlineDefinition(text, contextEl);
- 
-      // パターン2＆2b：明示定義型＆引用符なし明示型
-      parseClauseDefinition(text, contextEl);
- 
-      // パターン3：号・箇条書き定義型
-      parseItemListDefinition(text, contextEl);
- 
-      // パターン3b：号・箇条書き定義型（スペースなし・span分割型へのフォールバック）
-      parseFragmentedSpanDefinition(el, contextEl);
+      const info = ext.structureInfoFor ? ext.structureInfoFor(el) : null;
+
+      // 号の並びによる定義（「(１)　実施機関　市長、…をいう。」）
+      if (ITEM_LINE_HEAD_REGEX.test(trimmedText)) {
+        if (columnScope !== undefined) parseColumnItem(el, trimmedText, contextEl, info, columnScope);
+      } else if (!SUBITEM_LINE_HEAD_REGEX.test(trimmedText)) {
+        columnScope = COLUMN_LEAD_REGEX.test(trimmedText) ? readDefScope(columnScopePhrase(trimmedText), info) : undefined;
+      }
+
+      // 鉤括弧による宣言（以下「X」という／…において「X」という／「X」とは）
+      parseQuotedDeclarations(trimmedText, contextEl, info);
+
+      // 鉤括弧の無い「Xとは、…をいう」
+      parseUnquotedClauseDefinition(trimmedText, contextEl, info);
     }, 200);
- 
+
     // タスクが途中でキャンセルされていた場合は、中途半端なキャッシュデータを残さないようにクリアする
     const task = ext.activeTasks['definitionExtract'];
     if (task && task.cancelled) {
       ext.definitionMap.clear();
     }
   };
+
+  /* ------------------------------------------------------------------ */
+  /* 本文の中で塗ってよいか                                               */
+  /* ------------------------------------------------------------------ */
+
+  const KANJI_REGEX = /[一-鿿々]/;
+  const KATAKANA_REGEX = /[ァ-ヶー]/;
+
+  /** 直前が漢字でも塗ってよい接頭辞（定義語を修飾するだけで複合語を作らない語）。 */
+  const DEF_PREFIX_ALLOW = ['当該', '同一', '同等', '同種', '共同', '連帯', '第三', '代表', '社外', '同', '本', '各', '前', '次', '新', '旧', '元', '全', '現', '根', '他', '等'];
+
+  /**
+   * 定義語が法令の種類そのもの（「以下「法」という」の「法」）。前に漢字が付いた形（「同法」「旧法」「方法」）は
+   * 定義の「法」ではない。「同」「旧」を接頭辞として通すと「同法」の「法」を塗ってしまう。
+   */
+  const LAW_KIND_TERM_REGEX = /^(?:法|法律|令|政令|省令|府令|勅令|規則|条例|規程)$/;
+
+  /** 直後が漢字でも塗ってよい接続詞。 */
+  const DEF_SUFFIX_CONJ = ['若しくは', '並びに', '又は', '及び'];
+
+  /** 直後が条の参照（「法第２条」）。略称で呼ぶ法令のあとの条は別の語なので複合語ではない。 */
+  const DEF_ARTICLE_AFTER_REGEX = /^第[0-9０-９〇一二三四五六七八九十百千]+条/;
+
+  /**
+   * 直後が漢字でも塗ってよい接尾辞（範囲・位置＋汎用の後続名詞）。これらの後ろにさらに漢字が
+   * 2字以上続くなら、より長い複合名詞の一部とみなす（「空家等管理活用支援法人」）。
+   */
+  const DEF_SUFFIX_ALLOW = ['以外', '以上', '以下', '以内', '内', '外', '後', '前', '等', '対策', '対応', '活用', '管理', '整備', '設計', '設置', '関係', '行政', '支援', '推進']
+    .sort((a, b) => b.length - a.length);
+
+  /**
+   * 定義語の出現 [start, end) を塗ってよいか。
+   * - 前後がカタカナ：カタカナ語の途中なので塗らない
+   * - 直前が漢字：DEF_PREFIX_ALLOW で終わるときだけ（1文字の語・法令の種類の語は前に漢字が付いたら塗らない）
+   * - 直後が漢字：接続詞・条の参照・DEF_SUFFIX_ALLOW で始まるときだけ（1文字の語は「等」「第…条」に限る）
+   */
+  function isDefUseAllowed(text, start, end) {
+    const term = text.slice(start, end);
+    const before = start > 0 ? text[start - 1] : '';
+    const after = text[end] || '';
+    if (KATAKANA_REGEX.test(before) || KATAKANA_REGEX.test(after)) return false;
+    if (before && KANJI_REGEX.test(before)) {
+      if (term.length === 1 || LAW_KIND_TERM_REGEX.test(term)) return false;
+      const head = text.slice(0, start);
+      if (!DEF_PREFIX_ALLOW.some(p => head.endsWith(p))) return false;
+    }
+    if (!after || !KANJI_REGEX.test(after)) return true;
+    const rest = text.slice(end);
+    if (DEF_SUFFIX_CONJ.some(s => rest.startsWith(s))) return true;
+    if (DEF_ARTICLE_AFTER_REGEX.test(rest)) return true;
+    if (term.length === 1) return rest.startsWith('等');
+    const sfx = DEF_SUFFIX_ALLOW.find(s => rest.startsWith(s));
+    if (!sfx) return false;
+    let k = 0;
+    while (k < 2 && KANJI_REGEX.test(rest[sfx.length + k] || '')) k++;
+    return k < 2;
+  }
+  ext.isDefUseAllowed = isDefUseAllowed;
+
+  /** 定義語を塗らない場所（他の機能の印・リンク・コード等）。 */
+  const DEFINITION_SKIP_SELECTOR = '.egov-definition-word, .egov-ext-law-ref, .egov-ext-related-reiki, .egov-ext-local-ref, a, script, style, textarea';
+
+  /** 宣言より後にだけ効く定義で、block が宣言の位置以降にあるか。 */
+  function isAtOrAfterDeclaration(def, block) {
+    const els = def.elements && def.elements.length ? def.elements : [def.element];
+    return els.some(el => el && (el === block || el.contains(block) || block.contains(el) ||
+      (el.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  }
+
+  /**
+   * block に効く定義（語 → 定義）。範囲を限った定義を、全体に効く定義より優先する。
+   */
+  function activeDefinitionsFor(block) {
+    const info = ext.structureInfoFor ? ext.structureInfoFor(block) : null;
+    const articleId = info && info.article ? info.article.id : null;
+    const active = new Map();
+    ext.definitionMap.forEach((primary, word) => {
+      const candidates = [primary].concat(primary.variants || [])
+        .sort((a, b) => (a.scope ? 0 : 1) - (b.scope ? 0 : 1));
+      for (const def of candidates) {
+        if (def.scope && !(articleId && def.scope.has(articleId))) continue;
+        if (def.after && !isAtOrAfterDeclaration(def, block)) continue;
+        active.set(word, def);
+        break;
+      }
+    });
+    return active;
+  }
 
   /**
    * 抽出された定義語を安全にハイライト処理する関数（非同期チャンク分割版）
@@ -472,11 +743,9 @@ window.egovExt = window.egovExt || {};
       return;
     }
 
+    const escapeTerm = (term) => term.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
     const allTerms = Array.from(ext.definitionMap.keys());
-    const globalTermsEscaped = allTerms
-      .sort((a, b) => b.length - a.length)
-      .map(term => term.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
-    const globalRegex = new RegExp(`(${globalTermsEscaped.join('|')})`);
+    const globalRegex = new RegExp(`(${allTerms.sort((a, b) => b.length - a.length).map(escapeTerm).join('|')})`);
 
     const container = targetContainer || ext.getLawBody() || document.body;
     const excludedSelectors = [
@@ -574,10 +843,16 @@ window.egovExt = window.egovExt || {};
       });
     };
 
+    // 同じ語の組み合わせの正規表現は使い回す（行ごとに作り直すと長い条例で重い）
+    const regexCache = new Map();
+
     const processHighlight = (block) => {
       if (!globalRegex.test(block.textContent)) {
         return;
       }
+
+      const active = activeDefinitionsFor(block);
+      if (active.size === 0) return;
 
       if (ext.saveOriginalHTML) {
         ext.saveOriginalHTML(block);
@@ -586,59 +861,41 @@ window.egovExt = window.egovExt || {};
       // span.query の平坦化
       unwrapQuerySpans(block);
 
-      const activeTerms = [];
-      ext.definitionMap.forEach((def, term) => {
-        if (def.pattern === 1 && (def.element || def.elements)) {
-          const elements = def.elements && def.elements.length > 0 ? def.elements : [def.element];
-          const isAtOrAfter = elements.some(el => {
-            return el === block || (el.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING);
-          });
-          if (isAtOrAfter) {
-            activeTerms.push(term);
-          }
-        } else {
-          activeTerms.push(term);
-        }
-      });
-
-      if (activeTerms.length === 0) return;
-
-      const escapedTerms = activeTerms
-        .sort((a, b) => b.length - a.length)
-        .map(term => term.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
-      
-      const regex = new RegExp(`(${escapedTerms.join('|')})`, 'g');
+      const terms = Array.from(active.keys()).sort((a, b) => b.length - a.length);
+      const cacheKey = terms.join('\u0000');
+      let regex = regexCache.get(cacheKey);
+      if (!regex) {
+        regex = new RegExp(`(${terms.map(escapeTerm).join('|')})`, 'g');
+        regexCache.set(cacheKey, regex);
+      }
 
       const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null, false);
       const nodes = [];
+      // 前後の文字は行全体で見る（他の機能の印でテキストノードが分かれていても、「南風原町」の「町」を
+      // 行頭の「町」と取り違えないように）
+      const offsets = new Map();
+      let fullText = '';
       while (walker.nextNode()) {
-        nodes.push(walker.currentNode);
+        const n = walker.currentNode;
+        nodes.push(n);
+        offsets.set(n, fullText.length);
+        fullText += n.nodeValue || '';
       }
 
       nodes.forEach(node => {
-        if (!node.parentNode) return;
-        
-        if (node.parentNode.classList && node.parentNode.classList.contains('egov-definition-word')) {
-          return;
-        }
-        
+        const parent = node.parentNode;
+        if (!parent || !parent.closest) return;
+        if (parent.closest(DEFINITION_SKIP_SELECTOR)) return;
         // アイコンフォントやコード要素はスキップ
-        if (ext.isExcludedIconOrCodeNode && ext.isExcludedIconOrCodeNode(node)) {
-          return;
-        }
-
-        const parentTagName = (node.parentNode.tagName || '').toLowerCase();
-        if (parentTagName === 'script' || parentTagName === 'style' || parentTagName === 'textarea') {
-          return;
-        }
+        if (ext.isExcludedIconOrCodeNode && ext.isExcludedIconOrCodeNode(node)) return;
 
         const text = node.nodeValue;
         if (!text) return;
 
         regex.lastIndex = 0;
         if (!regex.test(text)) return;
-
         regex.lastIndex = 0;
+
         const frag = document.createDocumentFragment();
         let lastIndex = 0;
         let match;
@@ -647,82 +904,21 @@ window.egovExt = window.egovExt || {};
         while ((match = regex.exec(text)) !== null) {
           const matchIndex = match.index;
           const matchedText = match[1];
+          const abs = offsets.get(node) + matchIndex;
+          if (!isDefUseAllowed(fullText, abs, abs + matchedText.length)) continue;
 
-          const prevChar = text[matchIndex - 1];
-          const textBefore = text.substring(0, matchIndex);
-
-          const isKanji = (char) => char && /\p{Script=Han}/u.test(char);
-          const isKatakana = (char) => char && /[\p{Script=Katakana}ー]/u.test(char);
-
-          const allowedPrefixRegex = /(当該|同|本|各|前|新|旧|元|全|現|同一|同等|同種|共同|連帯|根|第三|代表|社外|他)$/;
-          const allowedSuffixRegex = /^(等|及び|若しくは|又は|並びに|第|条|対策|対応|活用|管理|整備|設計|設置|関係|行政|支援|推進)/;
-
-          // matchIndex + matchedText.length の安全な参照
-          const nextChar = text[matchIndex + matchedText.length];
-          const textAfter = text.substring(matchIndex + matchedText.length);
-
-          // 許可された接尾辞が「名詞系」であるか判定する正規表現
-          const nounSuffixRegex = /^(対策|対応|活用|管理|整備|設計|設置|関係|行政|支援|推進)/;
-
-          // 許可された接尾辞（名詞系）の後ろに漢字がさらに2文字以上続くかチェック
-          let isFollowedByLongKanji = false;
-          if (isKanji(nextChar)) {
-            const suffixMatch = textAfter.match(nounSuffixRegex);
-            if (suffixMatch) {
-              const matchedSuffix = suffixMatch[0];
-              // 接尾辞が名詞系の場合のみ、その後の漢字連続数をカウント
-              const remainingText = textAfter.substring(matchedSuffix.length);
-              let kanjiCount = 0;
-              for (let i = 0; i < remainingText.length; i++) {
-                if (isKanji(remainingText[i])) {
-                  kanjiCount++;
-                } else {
-                  break;
-                }
-              }
-              // 漢字がさらに2文字以上続く場合は、より大きな複合名詞の一部とみなして除外
-              if (kanjiCount >= 2) {
-                isFollowedByLongKanji = true;
-              }
-            }
+          if (matchIndex > lastIndex) {
+            frag.appendChild(document.createTextNode(text.substring(lastIndex, matchIndex)));
           }
-
-          // 1文字定義語（法、令など）のための特別安全判定
-          let isSingleCharFalsePositive = false;
-          if (matchedText.length === 1) {
-            // 直前が漢字なら無条件で除外（方法、工法、命令、司法、加法などへの誤爆防止）
-            if (isKanji(prevChar)) {
-              isSingleCharFalsePositive = true;
-            }
-            // 直後が漢字の場合、助詞・接続詞・条文番号境界（等、及び、若しくは、又は、並びに、第、条）以外は除外（法人、法律、法案などへの誤爆防止）
-            else if (isKanji(nextChar) && !/^(等|及び|若しくは|又は|並びに|第|条)/.test(textAfter)) {
-              isSingleCharFalsePositive = true;
-            }
-          }
-
-          const isFalsePositive = 
-            isSingleCharFalsePositive ||
-            isFollowedByLongKanji ||
-            (isKatakana(nextChar) || isKatakana(prevChar)) ||
-            (isKanji(prevChar) && !allowedPrefixRegex.test(textBefore)) ||
-            (isKanji(nextChar) && !allowedSuffixRegex.test(textAfter));
-
-          if (isFalsePositive) {
-            frag.appendChild(document.createTextNode(text.substring(lastIndex, regex.lastIndex)));
-          } else {
-            if (matchIndex > lastIndex) {
-              frag.appendChild(document.createTextNode(text.substring(lastIndex, matchIndex)));
-            }
-
-            const span = document.createElement('span');
-            span.className = 'egov-definition-word';
-            span.textContent = matchedText;
-            span.dataset.word = matchedText;
-            frag.appendChild(span);
-            hasRealHighlight = true;
-          }
-
-          lastIndex = regex.lastIndex;
+          const def = active.get(matchedText);
+          const span = document.createElement('span');
+          span.className = 'egov-definition-word';
+          span.textContent = matchedText;
+          span.dataset.word = matchedText;
+          span.dataset.defKey = def.key;
+          frag.appendChild(span);
+          hasRealHighlight = true;
+          lastIndex = matchIndex + matchedText.length;
         }
 
         if (hasRealHighlight) {
@@ -773,16 +969,17 @@ window.egovExt = window.egovExt || {};
    */
   function showDefinitionFor(target) {
     const word = target.dataset.word;
-    const def = ext.definitionMap.get(word);
+    // 範囲の違う同じ語の定義があるので、塗ったときに選んだ定義の鍵で引く
+    const def = getDefinitionByKey(target.dataset.defKey || word);
     if (!def || !def.element) return;
 
     ext.definitionTooltipEl = ext.ensurePopupEl(ext.definitionTooltipEl, DEFINITION_POPUP_CLASS);
 
     // 同じ定義語を表示中なら再構築しない（連続ホバー時のちらつきと無駄な再描画を防ぐ）
-    if (ext.definitionTooltipEl.dataset.activeKey === word && ext.definitionTooltipEl.classList.contains('visible')) {
+    if (ext.definitionTooltipEl.dataset.activeKey === def.key && ext.definitionTooltipEl.classList.contains('visible')) {
       return;
     }
-    ext.definitionTooltipEl.dataset.activeKey = word;
+    ext.definitionTooltipEl.dataset.activeKey = def.key;
 
     // ヘッダーには定義の出典（第○条第○項など）を表示する
     const header = document.createElement('div');
@@ -950,9 +1147,13 @@ window.egovExt = window.egovExt || {};
       const lineIndexMap = new Map();
       allLines.forEach((el, i) => lineIndexMap.set(el, i));
 
-      const sortedKeys = Array.from(ext.definitionMap.keys()).sort((a, b) => {
-        const defA = ext.definitionMap.get(a);
-        const defB = ext.definitionMap.get(b);
+      // 範囲の違う同じ語の定義（variants）も、それぞれ1項目として出す
+      const allDefs = [];
+      ext.definitionMap.forEach(primary => {
+        allDefs.push(primary);
+        (primary.variants || []).forEach(v => allDefs.push(v));
+      });
+      const sortedDefs = allDefs.sort((defA, defB) => {
         if (!defA || !defA.element) return 1;
         if (!defB || !defB.element) return -1;
         const idxA = lineIndexMap.has(defA.element) ? lineIndexMap.get(defA.element) : -1;
@@ -962,9 +1163,9 @@ window.egovExt = window.egovExt || {};
         return idxA - idxB;
       });
       
-      sortedKeys.forEach(word => {
-        const def = ext.definitionMap.get(word);
+      sortedDefs.forEach(def => {
         if (!def || !def.element) return;
+        const word = def.word;
         
         const item = document.createElement('details');
         item.className = 'egov-ext-sidebar-item';

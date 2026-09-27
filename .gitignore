@@ -18,6 +18,7 @@ tests/*
 !tests/smoke_content_scripts.js
 !tests/test_extension_integrity.js
 !tests/test_conversions.js
+!tests/test_references_definitions.js
 
 # 手元専用の開発メモ・エージェント向け設定（公開リポジトリには含めない）
 .agents/

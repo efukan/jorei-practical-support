@@ -23,6 +23,8 @@ window.egovExt = window.egovExt || {};
     previewDomCache: new Map(),    // `${reikiId}:${articleKey}:${paraNum}:${itemNum}` -> HTMLElement
     inFlightFetches: new Map(),    // reikiTitle -> Promise<Object|null>
     aliases: new Map(),            // alias -> fullName (インライン略称定義の対応マップ)
+    selfAliases: new Set(),        // この例規自身（改正後の版＝今の本文）を指す略称（「新条例」等）
+    oldAliases: new Set(),         // この例規・他例規の改正前・廃止前の版を指す略称（「旧条例」等）
     municipalityId: null,          // 現在の自治体ID (例: '280003')
     collection: null,              // 現在のコレクションID (例: 'c2607')
     thisReikiTitle: null,          // 自条例自身のタイトル (誤爆防止用)
@@ -84,7 +86,7 @@ window.egovExt = window.egovExt || {};
    * 本文内のインライン略称定義（例: 「（...。以下「給与条例」という。）」、「（...。以下「条例」という。）」等）を検出する正規表現
    */
   const REIKI_ALIAS_SCAN_REGEX = new RegExp(
-    `([一-龠ぁ-んァ-ヶa-zA-Z0-9ー、]{2,50}${REIKI_SUFFIX_PATTERN})\\s*[（\\(][^）\\)]*?以下(?:この(?:条|項|号|条例|規則|規程)において)?(?:単に)?「([^」]+)」と(?:いう|総称する|いい|称する)[^）\\)]*?[\\)）]`,
+    `([一-龠ぁ-んァ-ヶa-zA-Z0-9０-９ー、]{2,50}${REIKI_SUFFIX_PATTERN})\\s*[（\\(][^）\\)]*?以下(?:[^「」。（）()]{0,30}?において)?(?:単に)?「([^」]+)」と(?:いう|総称する|いい|称する)[^）\\)]*?[\\)）]`,
     'g'
   );
 
@@ -94,8 +96,11 @@ window.egovExt = window.egovExt || {};
    */
   function scanRelatedReikiAliases(container) {
     if (!container) return;
+    ext.relatedReikiState.selfAliases.clear();
+    ext.relatedReikiState.oldAliases.clear();
     const text = container.textContent || '';
     if (!text || !REIKI_SUFFIXES.some(s => text.includes(s))) return;
+    const selfTitle = (ext.relatedReikiState.thisReikiTitle || '').replace(/^[○●◎・※＊\s\u3000]+/, '').trim();
 
     REIKI_ALIAS_SCAN_REGEX.lastIndex = 0;
     let match;
@@ -108,6 +113,18 @@ window.egovExt = window.egovExt || {};
       const cleanAlias = alias.trim();
       // 包括語句（「この条例」「本条例」等）はエイリアス登録しない
       if (EXCLUDED_TERMS.has(cleanAlias)) {
+        continue;
+      }
+
+      // 版を指定した名称（「この条例による改正後の置戸町税条例（以下「新条例」という。）」
+      // 「改正前の◯◯条例（以下「旧条例」という。）」）。改正後のこの例規は今の本文そのものなので
+      // 例規内参照として引き、改正前・廃止前の版は今の本文とは内容が違うので引かない
+      const version = rawFullName.match(/(?:改正|廃止)([前後])の([^の]*?)$/);
+      if (version) {
+        const baseName = version[2].trim();
+        const isSelf = !!selfTitle && (baseName === selfTitle || (baseName.length >= 3 && selfTitle.endsWith(baseName)));
+        if (version[1] === '後' && isSelf) ext.relatedReikiState.selfAliases.add(cleanAlias);
+        else ext.relatedReikiState.oldAliases.add(cleanAlias);
         continue;
       }
       // 「条例」「規則」「規程」等の単体サフィックスであっても、定義元が正式な他例規名であれば登録を許可する
@@ -177,6 +194,15 @@ window.egovExt = window.egovExt || {};
           }
         }
       }
+      // 本文の1行目「○◯◯条例」（g-reiki・d1-law のどちらの形式もこの行から始まる）
+      if (!title && ext.getLawBody) {
+        const body = ext.getLawBody();
+        const firstLine = body ? body.querySelector('div[id^="l"], div[id^="h:"]') : null;
+        const firstText = firstLine ? firstLine.textContent.trim() : '';
+        if (/^○/.test(firstText) && firstText.length <= 120) {
+          title = firstText.replace(/^○[\s\u3000]*/, '').trim();
+        }
+      }
       if (!title && document.title) {
         const parts = document.title.split(/[|\-]/);
         if (parts.length > 0) {
@@ -200,6 +226,10 @@ window.egovExt = window.egovExt || {};
     const trimmed = rawTitle.replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]]+/, '').trim();
     if (trimmed.length < 2) return true;
 
+    // 版を指定した略称（「新条例」＝この例規の今の本文、「旧条例」＝改正前の版）は他例規として引かない
+    const versionAliases = [...(ext.relatedReikiState.selfAliases || []), ...(ext.relatedReikiState.oldAliases || [])];
+    if (versionAliases.some(a => trimmed === a || trimmed.endsWith(a))) return true;
+
     // 0-A. 登録された他例規略称（「条例」「規則」等）であり、条番号（rawClause）を伴う引用の場合は許可
     const isRegisteredAlias = ext.relatedReikiState && ext.relatedReikiState.aliases && ext.relatedReikiState.aliases.has(trimmed);
     if (isRegisteredAlias && rawClause) {
@@ -221,6 +251,8 @@ window.egovExt = window.egovExt || {};
     //      元号を1字に略し年号と「年」を省く表記で、括弧付き注記として条文直後に現れる。
     //      〔〕付きの注記は記号混入（ルール3）で除外できるが、()付きの略記形は素通りしていた。
     if (/^(?:明|大|昭|平|令)[0-9０-９]{1,2}(?:条例|規則|規程)[0-9０-９]*$/.test(trimmed)) return true;
+    //      元号を略さない・漢数字の形もある（「(令和七条例二六・追加)」「(平成一九条例四・一部改正)」）
+    if (/^(?:明治|大正|昭和|平成|令和|明|大|昭|平|令)(?:元|[0-9０-９〇一二三四五六七八九十百]{1,4})年?(?:条例|規則|規程)[0-9０-９〇一二三四五六七八九十百]*$/.test(trimmed)) return true;
 
     // 3. 括弧・ブラケット記号混入の除外
     if (/[〔〕【】［］\[\]]/.test(trimmed)) return true;
@@ -249,9 +281,21 @@ window.egovExt = window.egovExt || {};
     //    ※「合併前の条例」のような自治体固有の略称を巻き添えにしないよう、
     //      一般化した「◯◯前の」ではなく法制執務で定型の「改正／廃止」に限定する。
     if (/^(?:(?:改正|廃止)[前後]の|旧|新|従前の|現行の|(?:全部|一部)?改正(?:した|された|に係る|の)?|(?:公布|施行|制定|廃止)した)/.test(trimmed)) return true;
+    //    名称の途中に版の指定が挟まる形（「行つた改正前の町税条例」「による改正後の条例」）も同じ
+    if (/(?:改正|廃止)[前後]の/.test(trimmed)) return true;
 
     // 9. 動詞連体形（〜有する、〜有しない、〜行う、〜いる等）＋例規サフィックス（※「〜に関する条例」は保護）
     if (new RegExp(`(?:有する|有しない|行う|定めた|掲げた|規定した|できる|いる|いない)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+
+    // 9-b. 地の文の切れ端（動詞の活用語尾・連体修飾）で始まるもの
+    //      例:「…できる規則」→「きる規則」、「第５項に規定する条例」→「規定する条例」、
+    //      「事項その他施行規則」「記載した施行規則」「ただし書の条例」。
+    //      例規名は動詞の活用語尾や「その他」から始まらない。
+    if (/^(?:きる|する|した|すべき|べき|れる|れた|った|つた|ける|おける|対する|係る|記載した|添付すべき|規定する|定める|掲げる|まず|その他|事項その他|ただし書)/.test(trimmed)) return true;
+
+    // 9-c.「…に規定する条例」「…で定める規則」のような、他の法令が委任する例規の総称
+    //      （「◯◯の基準を定める条例」の「を定める」は例規名の定型なので含めない）
+    if (new RegExp(`(?:に|で)(?:規定する|定める|掲げる)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
 
     // 10. 「その他の規程」「その他の条例」「及び規則」等の並立語句
     if (new RegExp(`(?:その他[の]?|及び|並びに|又は|若しくは)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
@@ -288,6 +332,8 @@ window.egovExt = window.egovExt || {};
     // 14. 国の法令（法律第◯号、政令第◯号、またはKNOWN_LAWS等）
     if (rawNum && /(?:法律|政令|府令|省令|閣令)第/.test(rawNum)) return true;
     if (ext.externalLawState && ext.externalLawState.knownLaws && ext.externalLawState.knownLaws.has(trimmed)) return true;
+    // 国の法令の略称（「地方税法施行規則（…以下「施行規則」という。）」の「施行規則」）
+    if (ext.externalLawState && ext.externalLawState.aliases && ext.externalLawState.aliases.has(trimmed)) return true;
     if (/(?:法律|政令|府令|省令|憲法|条約|法|令)$/.test(trimmed)) return true;
 
     // 15. 自治体例規サフィックスを持たないものは除外
@@ -1308,6 +1354,8 @@ window.egovExt = window.egovExt || {};
     }
 
     ext.relatedReikiState.aliases.clear();
+    ext.relatedReikiState.selfAliases.clear();
+    ext.relatedReikiState.oldAliases.clear();
 
     // マークアップ要素をプレーンテキストにアンラップ復元
 

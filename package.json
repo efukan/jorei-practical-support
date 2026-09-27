@@ -7,7 +7,7 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "node tests/test_extension_integrity.js && node tests/smoke_content_scripts.js && node tests/test_conversions.js",
+    "test": "node tests/test_extension_integrity.js && node tests/smoke_content_scripts.js && node tests/test_conversions.js && node tests/test_references_definitions.js",
     "package": "rm -f jorei-layout-changes.zip && zip -r jorei-layout-changes.zip . -x \"*.git*\" \"*node_modules*\" \"*.DS_Store*\" \"*.agents*\" \"*tests*\" \"*scripts*\" \"*assets*\" \"*.zip*\" \"CLAUDE.md\" \"README.md\" \"CHROMEWEBSTORE.md\" \"PRIVACY.md\" \".claudeignore\" \"package.json\" \"package-lock.json\" \"icons/icon360*\" \"icons/icon_old.svg\"",
     "generate-icons": "node scripts/generate_icons.js",
     "generate-promo": "node scripts/generate_promo.js"

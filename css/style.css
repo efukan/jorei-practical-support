@@ -397,6 +397,10 @@ body #primaryInner a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-b
   transition: color 0.15s ease, text-decoration-color 0.15s ease !important;
 }
 
+.egov-ext-local-ref {
+  cursor: pointer;
+}
+
 body .LawBody a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link):hover,
 body div#primaryInner2 a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link):hover,
 body #primaryInner a[href*="#"]:not(.egov-ext-law-preview-link):not([data-egov-bypass="true"]):not(.egov-ext-bypassed-link):hover,
