@@ -895,9 +895,9 @@ async function runAllChecks() {
     // 号（Item）および号細分（Subitem1）の正統表記検証
     const item = tooltip.querySelector('.egov-ext-law-preview-item:not([class*="subitem"])');
     assert(item, '号（Item）要素が生成されている');
-    // 横書き表記ONでは、吹き出しも本文と同じく号の「一」を「(１)」に変換する
+    // 横書き表記ONでは、吹き出しも本文と同じく号の「一」を「(1) 」に変換する
     const itemNumText = item.querySelector('.egov-ext-law-preview-item-num').textContent;
-    assert(itemNumText.includes('一　') || itemNumText.includes('(１)　'), '号番号末尾に全角スペースが付与されている（「一　」または横書き表記の「(１)　」）');
+    assert(itemNumText.includes('一　') || itemNumText.includes('(1) '), '号番号の後ろに空白が付与されている（「一　」または横書き表記の「(1) 」）: ' + itemNumText);
 
     const subitem1 = tooltip.querySelector('.egov-ext-law-preview-subitem1');
     assert(subitem1, '号細分（Subitem1）要素が生成されている');

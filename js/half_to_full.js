@@ -16,23 +16,23 @@ window.egovExt = window.egovExt || {};
    *
    * 等幅フォントで字の縦の並びをそろえるため、変換後の行はどの字も全角1字の幅の倍数に
    * そろえる（半角が奇数個混ざると、その後ろの字が半字ずつずれる）。
-   * - 号の見出し（「(1)」「(１)」「（１）」「(1)の2」）は「(１)」にする。半角の括弧2つと全角の数字で
-   *   ちょうど全角2字（2桁なら3字）。「(1)」のままだと全角1字半で、見出しの後ろの本文だけが半字ずれ、
-   *   「（１）」だと見出しが全角3字に広がる。行頭の空白（d1-law 形式は「  (１)」で始まる）も見る。
+   * - 号の見出し（「(1)」「(１)」「（１）」「(1)の2」）は半角の「(1) 」にする（`ext.normalizeItemHeaderNodes`）。
+   *   ここでは行頭のノードの見出しを全角にしないだけで、形をそろえるのは行ごとの後処理。
    * - 数の中の「,」「.」（「3,000円」「100分の1.8」）は全角の「，」「．」にする。数字だけ全角に
    *   すると「３,０００」のように半角の記号が1つ残り、そこから後ろが半字ずれていた。
    */
-  function convertHalfToFullWidth(text) {
+  function convertHalfToFullWidth(text, atLineStart) {
     if (!text) return '';
 
     const itemHeaderRegex = /^([\s　]*)(\(|（)([0-9a-zA-Z\uff10-\uff19\uff41-\uff5a\uff21-\uff3a]+(?:の[0-9\uff10-\uff19]+)*)(\)|）)/;
-    const match = text.match(itemHeaderRegex);
+    // 見出しとして扱うのは行頭のノードだけ（行の途中のノードが「(1)」で始まることがある）
+    const match = atLineStart ? text.match(itemHeaderRegex) : null;
 
     let prefix = '';
     let body = text;
 
     if (match) {
-      prefix = match[1] + '(' + toFullWidthChars(match[3]) + ')';
+      prefix = match[1] + '(' + toHalfWidthChars(match[3]) + ')';
       body = text.substring(match[0].length);
       // 見出し後の余白を保護
       const spaceMatch = body.match(/^[　\s]+/);
@@ -65,7 +65,7 @@ window.egovExt = window.egovExt || {};
     return prefix + result;
   }
 
-  /** 全角括弧の号の見出し（「（３）」）。半角の字が無くても「(３)」にそろえる。 */
+  /** 全角括弧の号の見出し（「（３）」）。半角の字が無くても「(3) 」にそろえる。 */
   const FULL_ITEM_HEADER_REGEX = /^[\s　]*（[０-９ａ-ｚＡ-Ｚ]+）/;
 
   /** 和文の字の間の半角空白（改行を含む）。 */
@@ -118,9 +118,9 @@ window.egovExt = window.egovExt || {};
     });
   }
 
-  /** 半角英数字を全角にする（号の見出しの中身用）。 */
-  function toFullWidthChars(str) {
-    return str.replace(/[0-9a-zA-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xFEE0));
+  /** 全角英数字を半角にする（号の見出しの中身用）。 */
+  function toHalfWidthChars(str) {
+    return str.replace(/[０-９ａ-ｚＡ-Ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
   }
 
   /**
@@ -155,7 +155,11 @@ window.egovExt = window.egovExt || {};
         nodes.push(walker.currentNode);
       }
 
+      // 行頭の空白だけのノードの後ろまでが「行頭のノード」
+      let atLineStart = true;
       nodes.forEach(node => {
+        const isLineStart = atLineStart;
+        if (/\S/.test(node.nodeValue || '')) atLineStart = false;
         // アイコンフォント（Material Icons「file_download」等）やコードタグ内のテキストは保護
         if (ext.isExcludedIconOrCodeNode && ext.isExcludedIconOrCodeNode(node)) {
           return;
@@ -174,7 +178,7 @@ window.egovExt = window.egovExt || {};
 
         if (ext.settings.global && ext.settings.halfToFull) {
           const text = node.textContent;
-          const newVal = convertHalfToFullWidth(text);
+          const newVal = convertHalfToFullWidth(text, isLineStart);
           if (node.textContent !== newVal) {
             node.textContent = newVal;
           }
@@ -183,6 +187,9 @@ window.egovExt = window.egovExt || {};
 
       if (ext.settings.global && ext.settings.halfToFull) {
         removeSpacesBetweenJapanese(nodes);
+        if (ext.normalizeItemHeaderNodes) {
+          ext.normalizeItemHeaderNodes(nodes.filter(n => !(ext.isExcludedIconOrCodeNode && ext.isExcludedIconOrCodeNode(n))));
+        }
       }
     };
 

@@ -1091,4 +1091,167 @@ window.egovExt = window.egovExt || {};
     }
   };
 
+  /* ------------------------------------------------------------------ */
+  /* 吹き出しからの移動と、元の位置へ戻る                                  */
+  /* ------------------------------------------------------------------ */
+
+  /*
+   * 定義語・例規内参照の吹き出しの「ジャンプ」、定義語一覧の「本文へ」で読んでいた位置を離れたとき、
+   * 画面下のボタンでそこへ戻れるようにする。位置はスクロール量ではなく「画面の上端付近にあった行と、
+   * その行の画面上の位置」で控える（字下げ補正などで上の行の高さが後から変わっても同じ行に戻れる）。
+   */
+
+  /** 控えておく位置の数（古いものから捨てる） */
+  const RETURN_STACK_LIMIT = 10;
+
+  /** @type {{el: Element, top: number, label: string}[]} */
+  const returnStack = [];
+
+  /** 画面の上端から何 px 下の行を「読んでいた行」とみなすか（固定ヘッダーの下） */
+  const READING_PROBE_OFFSETS = [90, 130, 200, 280];
+
+  /** 行の器（条例DBの1行） */
+  const LINE_BOX_SELECTOR = 'div[id^="l"], div[id^="h:"]';
+
+  /**
+   * 画面の上端付近に見えている本文の行と、その画面上の位置を控える
+   * @returns {{el: Element, top: number, label: string}|null}
+   */
+  function captureReadingPosition() {
+    const body = ext.getLawBody ? ext.getLawBody() : null;
+    if (!body || typeof document.elementFromPoint !== 'function') return null;
+    const rect = body.getBoundingClientRect();
+    if (!rect.width) return null;
+    // 吹き出しが上に重なっていることがあるので、何か所か当たってみる
+    for (const dy of READING_PROBE_OFFSETS) {
+      for (const fx of [0.5, 0.25, 0.75]) {
+        const hit = document.elementFromPoint(rect.left + rect.width * fx, dy);
+        if (!hit || !body.contains(hit)) continue;
+        if (hit.closest('.egov-ext-popup, .egov-ext-return, .egov-ext-definition-sidebar')) continue;
+        const el = hit.closest(ext.BLOCK_SELECTOR) || hit.closest(LINE_BOX_SELECTOR);
+        if (!el || el === body) continue;
+        const info = ext.structureInfoFor ? ext.structureInfoFor(el) : null;
+        const label = info && ext.structureLabel ? ext.structureLabel(info) : '';
+        return { el, top: el.getBoundingClientRect().top, label };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 今読んでいる位置を控える（移動する直前に呼ぶ）
+   */
+  ext.rememberReadingPosition = function() {
+    if (!ext.settings || !ext.settings.global) return;
+    const entry = captureReadingPosition();
+    if (!entry) return;
+    const last = returnStack[returnStack.length - 1];
+    // 同じ所から続けて移動したときは一つにまとめる
+    if (last && last.el === entry.el && Math.abs(last.top - entry.top) < 40) return;
+    returnStack.push(entry);
+    if (returnStack.length > RETURN_STACK_LIMIT) returnStack.shift();
+    renderReturnButton();
+  };
+
+  /** 最後に控えた位置へ戻る */
+  ext.returnToReadingPosition = function() {
+    let entry = returnStack.pop();
+    while (entry && !entry.el.isConnected) entry = returnStack.pop();
+    renderReturnButton();
+    if (!entry) return;
+    const delta = entry.el.getBoundingClientRect().top - entry.top;
+    const scroller = findScrollParent(entry.el);
+    if (scroller) scroller.scrollBy({ top: delta, behavior: 'smooth' });
+    else window.scrollBy({ top: delta, behavior: 'smooth' });
+    ext.flashElement(entry.el);
+  };
+
+  /** 控えた位置をすべて捨て、ボタンを消す（別の例規へ移ったとき・機能を切ったとき） */
+  ext.clearReturnStack = function() {
+    returnStack.length = 0;
+    renderReturnButton();
+  };
+
+  /**
+   * 要素をスクロールさせている祖先（無ければ null = ページ全体）
+   * @param {Element} el
+   * @returns {Element|null}
+   */
+  function findScrollParent(el) {
+    for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const oy = getComputedStyle(p).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+    }
+    return null;
+  }
+
+  /** 画面下の「戻る」ボタンを、控えた位置に合わせて出す・消す */
+  function renderReturnButton() {
+    let box = document.getElementById('egov-ext-return');
+    if (!returnStack.length || !ext.settings || !ext.settings.global) {
+      if (box) box.remove();
+      return;
+    }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'egov-ext-return';
+      box.className = 'egov-ext-return';
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', '元の位置へ戻る');
+
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'egov-ext-return-btn';
+      back.addEventListener('click', (e) => {
+        e.preventDefault();
+        ext.returnToReadingPosition();
+      });
+
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'egov-ext-return-close';
+      close.textContent = '×';
+      close.title = '戻り先を消す';
+      close.setAttribute('aria-label', '戻り先を消す');
+      close.addEventListener('click', (e) => {
+        e.preventDefault();
+        ext.clearReturnStack();
+      });
+
+      box.appendChild(back);
+      box.appendChild(close);
+      document.body.appendChild(box);
+    }
+    const entry = returnStack[returnStack.length - 1];
+    const back = box.querySelector('.egov-ext-return-btn');
+    const where = entry.label ? `${entry.label}へ戻る` : '元の位置へ戻る';
+    back.textContent = `↩ ${where}`;
+    back.title = returnStack.length > 1 ? `${where}（ほかに ${returnStack.length - 1} か所）` : where;
+  }
+
+  /** 表示中の吹き出しをすべて閉じる（遅延表示のタイマーも止める） */
+  function hideAllPopups() {
+    if (ext.referPopupHoverIntent) ext.referPopupHoverIntent.cancel();
+    if (ext.definitionHoverIntent) ext.definitionHoverIntent.cancel();
+    document.querySelectorAll('.egov-ext-popup.visible').forEach(el => ext.hidePopup(el));
+  }
+
+  /**
+   * 本文の中の要素へ移動する（吹き出しの「ジャンプ」、定義語一覧の「本文へ」）。
+   * 移動の前に読んでいた位置を控え、着地した行を光らせる。
+   * @param {Element} target - 移動先（行の要素）
+   * @param {Object} [opts]
+   * @param {Element[]} [opts.flash] - 光らせる要素（省略時は target）
+   * @param {ScrollLogicalPosition} [opts.block='start'] - 画面のどこに置くか
+   * @returns {boolean} 移動したら true
+   */
+  ext.jumpToElement = function(target, opts = {}) {
+    if (!target || !target.isConnected) return false;
+    ext.rememberReadingPosition();
+    hideAllPopups();
+    target.scrollIntoView({ behavior: 'smooth', block: opts.block || 'start' });
+    (opts.flash && opts.flash.length ? opts.flash : [target]).forEach(el => ext.flashElement(el));
+    return true;
+  };
+
 })(window.egovExt);

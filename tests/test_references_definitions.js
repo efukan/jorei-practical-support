@@ -320,19 +320,39 @@ async function main() {
 
   console.log('\n--- 4. 等幅の字の並び・吹き出しの表記・読点「，」 ---');
 
-  await runTest('号の見出しは「(１)」（全角2字ぶん）にそろえ、行頭の空白があっても変換する', async () => {
+  await runTest('号の見出しは「(1) 」（半角の見出し＋空白で全角2字ぶん）にそろえ、行頭の空白があっても変換する', async () => {
     const q = await setupPage([
       d1('hL20:::2:1', '<b>第１条</b>　次に掲げる額とする。'),
       d1('hL20:::2:1-1', '  (１)　知事　945,000円'),
       d1('hL20:::2:1-2', '(2)　副知事　100分の1.8'),
       d1('hL20:::2:1-3', '  （３）　教育長'),
+      d1('hL20:::2:1-4', '(10)　理事'),
+      d1('hL20:::2:1-5', '(１)の２　参与'),
+      d1('hL20:::2:1-6', '(4) 監事'),
       d1('hL20:::2:2', '<b>第２条</b>　ただし、 <span>テスト町職員給与条例第４条</span> の例によらない。')
     ].join(''));
     const t = (id) => q.doc.getElementById('h:' + id).textContent.trim();
-    assert(t('hL20:::2:1-1').startsWith('(１)　知事　９４５，０００円'), t('hL20:::2:1-1'));
-    assert(t('hL20:::2:1-2').startsWith('(２)　副知事　１００分の１．８'), t('hL20:::2:1-2'));
-    assert(t('hL20:::2:1-3').startsWith('(３)　教育長'), t('hL20:::2:1-3'));
+    assert(t('hL20:::2:1-1').startsWith('(1) 知事　９４５，０００円'), t('hL20:::2:1-1'));
+    assert(t('hL20:::2:1-2').startsWith('(2) 副知事　１００分の１．８'), t('hL20:::2:1-2'));
+    assert(t('hL20:::2:1-3').startsWith('(3) 教育長'), t('hL20:::2:1-3'));
+    // 半角4字の「(10)」と「の」を含む「(1)の2」は全角の空白で全角の字の倍数にする
+    assert(t('hL20:::2:1-4').startsWith('(10)　理事'), t('hL20:::2:1-4'));
+    assert(t('hL20:::2:1-5').startsWith('(1)の2　参与'), t('hL20:::2:1-5'));
+    assert(t('hL20:::2:1-6').startsWith('(4) 監事'), '変換済みの形は変えない: ' + t('hL20:::2:1-6'));
     assert(t('hL20:::2:2').includes('ただし、テスト町職員給与条例第４条の例'), '和文の字の間の半角空白を取り除く: ' + t('hL20:::2:2'));
+  });
+
+  await runTest('g-reiki 形式の見出しと空白が別のノードでも「(1) 」にし、行の途中の「(1)」は見出しにしない', async () => {
+    const q = await setupPage([
+      gr('000000001', '<span>第１条</span>　次に掲げる額とする。'),
+      gr('000000002', '<span id="e000000011">(1)</span>　<span>知事の額</span>'),
+      gr('000000003', '<span id="e000000012">二</span>　<span>副知事の額</span>'),
+      gr('000000004', '<span>２</span>　<span>前項第１号</span>(1)の額は、別に定める。')
+    ].join(''));
+    const t = (id) => q.doc.getElementById('l' + id).textContent.trim();
+    assert(t('000000002').startsWith('(1) 知事の額'), t('000000002'));
+    assert(t('000000003').startsWith('(2) 副知事の額'), t('000000003'));
+    assert(t('000000004').includes('前項第１号（１）の額'), '行の途中は全角のまま: ' + t('000000004'));
   });
 
   await runTest('吹き出しの中身にも横書き・半角→全角の変換をかける（他例規・国の法令の本文）', () => {
@@ -377,6 +397,75 @@ async function main() {
     assert.strictEqual(m.get('協議会').formalName, 'テスト町運営協議会');
     assert.strictEqual(m.get('保育教諭等').formalName, '', '並列の最後の語「保育教諭」は出さない');
     assert.strictEqual(m.get('個室').formalName, '', '略称でない語「宿泊室」は出さない');
+  });
+
+  console.log('\n--- 5. 吹き出しからの移動・元の位置へ戻る・定義語一覧を閉じる ---');
+  // 前の節で参照の機能を切っているので、ページを作り直す
+  const p5 = await setupPage(D1_BODY);
+  const doc5 = p5.doc;
+  const byId5 = (id) => doc5.getElementById('h:' + id);
+
+  await runTest('例規内参照の吹き出しの「ジャンプ」で参照先へ移動し、画面下のボタンで元の行へ戻れる', () => {
+    const w = p5.w;
+    const scrolled = [];
+    w.Element.prototype.scrollIntoView = function() { scrolled.push(this); };
+    let scrolledBy = null;
+    w.scrollBy = (opts) => { scrolledBy = opts; };
+    // 読んでいた行（画面の上端付近）は第５条の行とする
+    const reading = byId5('hL20:::2:5');
+    p5.ext.getLawBody().getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 });
+    doc5.elementFromPoint = () => reading;
+
+    const span = Array.from(byId5('hL20:::2:3-2p').querySelectorAll('.egov-ext-local-ref')).find(e => e.textContent === '前項');
+    const content = p5.ext.buildLocalRefPreview(span);
+    const btn = content.querySelector('.egov-ext-popup-jump-btn');
+    assert(btn, '見出しにジャンプボタンがある');
+    btn.click();
+    assert.strictEqual(scrolled[0], byId5('hL20:::2:3'), '第３条第１項の最初の行へ移動する');
+
+    const back = doc5.querySelector('#egov-ext-return .egov-ext-return-btn');
+    assert(back, '戻るボタンが出る');
+    assert(back.textContent.includes('第５条第１項へ戻る'), back.textContent);
+    back.click();
+    assert(scrolledBy && typeof scrolledBy.top === 'number', '控えた行へ戻る');
+    assert(!doc5.getElementById('egov-ext-return'), '戻り先が無くなればボタンを消す');
+    delete doc5.elementFromPoint;
+  });
+
+  await runTest('定義語の吹き出しに「定義へ」ボタンを出し、定義している行へ移動する', async () => {
+    const w = p5.w;
+    const scrolled = [];
+    w.Element.prototype.scrollIntoView = function() { scrolled.push(this); };
+    const word = doc5.querySelector('.egov-definition-word[data-word="利用者"]');
+    assert(word, '「利用者」が塗られている');
+    word.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 260));
+    const tip = p5.ext.definitionTooltipEl;
+    assert(tip && tip.classList.contains('visible'), '吹き出しが出る');
+    const btn = tip.querySelector('.egov-ext-popup-jump-btn');
+    assert(btn && btn.textContent.includes('定義へ'), '「定義へ」ボタンがある');
+    btn.click();
+    assert.strictEqual(scrolled[0], byId5('hL20:::2:2-1'), '定義している号の行へ移動する');
+    assert(!tip.classList.contains('visible'), '移動したら吹き出しを閉じる');
+    p5.ext.clearReturnStack();
+  });
+
+  await runTest('定義語一覧は、一覧の外をクリックしたとき・Esc キーで閉じる（一覧の中のクリックでは閉じない）', () => {
+    const w = p5.w;
+    p5.ext.updateDefinitionSidebar();
+    const openBtn = doc5.querySelector('.egov-ext-definition-sidebar-btn');
+    const sidebar = doc5.querySelector('.egov-ext-definition-sidebar');
+    const isOpen = () => sidebar.classList.contains('open') && doc5.body.classList.contains('egov-ext-sidebar-open');
+    openBtn.click();
+    assert(isOpen(), 'ボタンで開く');
+    sidebar.querySelector('.egov-ext-definition-sidebar-body').click();
+    assert(isOpen(), '一覧の中のクリックでは閉じない');
+    byId5('hL20:::2:1').click();
+    assert(!isOpen(), '本文をクリックすると閉じる');
+    openBtn.click();
+    assert(isOpen());
+    doc5.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert(!isOpen(), 'Esc キーで閉じる');
   });
 
   console.log(`\n======================================================`);

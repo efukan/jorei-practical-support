@@ -9,6 +9,8 @@ window.egovExt = window.egovExt || {};
 (function(ext) {
   // 正規表現を定数化
   const HAS_NUM_REGEX = /[一二三四五六七八九十百千万億兆〇]/;
+  // 号の見出しで始まる行（漢数字が無くても見出しの形をそろえる）
+  const ITEM_HEAD_START_REGEX = /^[\s　]*[(（]/;
   
   // 漢数字および半角数字での法令・条例番号
   const ERA_LAW_NUM_REGEX = /((?:昭和|平成|令和|明治|大正)[一二三四五六七八九十百千万億兆〇0-9]+年)?(法律|政令|閣令|省令|府令|命令|規則|告示|条例|規程)第([一二三四五六七八九十百千万億兆〇0-9]+)号/g;
@@ -76,6 +78,7 @@ window.egovExt = window.egovExt || {};
 
   /**
    * 号（リスト項目見出し）の漢数字を半角カッコ書き (1) の形式に変換する関数
+   * （後ろの空白の幅は行ごとの後処理 `ext.normalizeItemHeaderNodes` がそろえる）
    */
   function convertItemTitleToHorizontal(originalText) {
     if (!originalText) return '';
@@ -123,7 +126,7 @@ window.egovExt = window.egovExt || {};
 
     const processLeaf = (block) => {
       // 処理対象テキストに対象の漢数字が含まれるかチェック
-      if (ext.settings.global && ext.settings.horizontal && !HAS_NUM_REGEX.test(block.textContent)) {
+      if (ext.settings.global && ext.settings.horizontal && !HAS_NUM_REGEX.test(block.textContent) && !ITEM_HEAD_START_REGEX.test(block.textContent)) {
         return;
       }
 
@@ -178,6 +181,11 @@ window.egovExt = window.egovExt || {};
           }
         }
       });
+
+      // 号の見出しを「(1) 」の形にそろえる（見出しと空白が別のノードにあることがあるので行ごとに見る）
+      if (ext.settings.global && ext.settings.horizontal && ext.normalizeItemHeaderNodes) {
+        ext.normalizeItemHeaderNodes(nodes.filter(n => !(ext.isExcludedIconOrCodeNode && ext.isExcludedIconOrCodeNode(n))));
+      }
     };
 
     if (targetContainer) {

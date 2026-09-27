@@ -1040,7 +1040,19 @@ window.egovExt = window.egovExt || {};
     if (def.formalName && def.formalName !== word) {
       headerText = `${def.formalName} （${def.source || '定義'}）`;
     }
-    header.textContent = headerText;
+    const headerTitle = document.createElement('span');
+    headerTitle.className = 'egov-ext-definition-tooltip-title';
+    headerTitle.textContent = headerText;
+    header.appendChild(headerTitle);
+
+    // 定義している箇所へ移動するボタン
+    if (ext.createPopupJumpButton && ext.jumpToElement && def.element.isConnected) {
+      header.appendChild(ext.createPopupJumpButton({
+        label: '定義へ',
+        title: '定義している箇所へ移動',
+        onJump: () => ext.jumpToElement(def.element)
+      }));
+    }
 
     const body = document.createElement('div');
     body.className = 'egov-ext-definition-tooltip-body';
@@ -1110,6 +1122,37 @@ window.egovExt = window.egovExt || {};
     if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
   }
 
+  /** 定義語一覧を閉じる */
+  function closeDefinitionSidebar() {
+    const sidebar = document.querySelector('.egov-ext-definition-sidebar');
+    if (sidebar) sidebar.classList.remove('open');
+    document.body.classList.remove('egov-ext-sidebar-open');
+  }
+
+  /**
+   * 定義語一覧の外（本文など）をクリックしたとき・Esc キーで一覧を閉じる。
+   * 開くボタン・吹き出し・「戻る」ボタンの上のクリックと、本文の文字を選んだときの
+   * クリック（ドラッグの終わり）では閉じない。
+   */
+  function setupSidebarDismiss() {
+    if (ext.definitionSidebarDismissReady) return;
+    ext.definitionSidebarDismissReady = true;
+    document.addEventListener('click', (e) => {
+      if (!document.body.classList.contains('egov-ext-sidebar-open')) return;
+      const t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('.egov-ext-definition-sidebar, .egov-ext-definition-sidebar-btn, .egov-ext-popup, .egov-ext-return')) return;
+      const sel = window.getSelection ? window.getSelection() : null;
+      if (sel && !sel.isCollapsed) return;
+      closeDefinitionSidebar();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.body.classList.contains('egov-ext-sidebar-open')) {
+        closeDefinitionSidebar();
+      }
+    });
+  }
+
   /**
    * 定義語一覧サイドパネルとフローティングボタンの構築および同期更新
    */
@@ -1172,13 +1215,11 @@ window.egovExt = window.egovExt || {};
       
       const closeBtn = sidebar.querySelector('.egov-ext-definition-sidebar-close-btn');
       if (closeBtn) {
-        closeBtn.addEventListener('click', () => {
-          sidebar.classList.remove('open');
-          document.body.classList.remove('egov-ext-sidebar-open');
-        });
+        closeBtn.addEventListener('click', closeDefinitionSidebar);
       }
       document.body.appendChild(sidebar);
     }
+    setupSidebarDismiss();
 
     const totalBadge = sidebar.querySelector('.sidebar-total-count');
     if (totalBadge) {
@@ -1254,6 +1295,8 @@ window.egovExt = window.egovExt || {};
           e.stopPropagation();
           
           if (def.element) {
+            // 戻れるように、移動の前に読んでいた位置を控える
+            if (ext.rememberReadingPosition) ext.rememberReadingPosition();
             def.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
             
             const flashTarget = def.element;

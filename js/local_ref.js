@@ -859,6 +859,33 @@ window.egovExt = window.egovExt || {};
     return body;
   }
 
+  /** 吹き出しの「ジャンプ」で光らせる行の上限（長い条を丸ごと光らせない） */
+  const JUMP_FLASH_LIMIT = 30;
+
+  /**
+   * 参照先の条・項・号へ移動するボタンを見出しに足す。
+   * 条なら見出し（キャプション）の行、項・号ならその最初の行を画面の上に置き、参照先の行を光らせる。
+   * @param {HTMLElement} header
+   * @param {Array} targets
+   */
+  function appendJumpButton(header, targets) {
+    if (!ext.createPopupJumpButton || !ext.jumpToElement) return;
+    const rowsOf = (t) => (t.item ? t.item.rows : (t.para ? t.para.rows : t.article.rows)).filter(r => !r.note);
+    const first = rowsOf(targets[0])[0];
+    if (!first) return;
+    header.appendChild(ext.createPopupJumpButton({
+      label: 'ジャンプ',
+      title: '参照先の条文へ移動',
+      onJump: () => {
+        const flash = [];
+        targets.forEach(t => rowsOf(t).forEach(r => {
+          if (flash.length < JUMP_FLASH_LIMIT) flash.push(r.el);
+        }));
+        ext.jumpToElement(first.el, { flash });
+      }
+    }));
+  }
+
   /**
    * 参照（span.egov-ext-local-ref または解決済みの条例DBリンク）の吹き出しの中身を作る。
    * @param {HTMLElement} el
@@ -885,6 +912,7 @@ window.egovExt = window.egovExt || {};
     // 「前条」「同項」のように名前で指す参照は、どこを指すかを添える
     title.textContent = raw && raw !== label && !label.endsWith(raw) ? `${raw}（${label}）${caption}` : `${label}${caption}`;
     header.appendChild(title);
+    appendJumpButton(header, targets);
     content.appendChild(header);
     content.appendChild(buildTargetBody(targets));
     ext.formatInlinePreview(content);

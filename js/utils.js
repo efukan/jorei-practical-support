@@ -910,6 +910,34 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
+   * 吹き出しの見出しに置く「ジャンプ」ボタンを作る（定義語・例規内参照の吹き出しで共通）。
+   * 吹き出しの中身は複製せずに差し込むので、ボタンに直接つけたリスナーがそのまま効く。
+   * @param {Object} options
+   * @param {string} options.label - ボタンの文言
+   * @param {string} options.title - title / aria-label
+   * @param {Function} options.onJump - 押されたときの処理
+   * @returns {HTMLButtonElement}
+   */
+  ext.createPopupJumpButton = function(options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'egov-ext-popup-jump-btn';
+    btn.title = options.title || options.label;
+    btn.setAttribute('aria-label', options.title || options.label);
+    // 下向きの矢印（この場所へ移動）
+    btn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>';
+    const span = document.createElement('span');
+    span.textContent = options.label;
+    btn.appendChild(span);
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      options.onJump();
+    });
+    return btn;
+  };
+
+  /**
    * ポップアップをアンカー要素に対して配置する。
    *
    * 下側に収まらない場合は上側へフリップし、上下いずれにも収まらない場合は
@@ -1287,6 +1315,82 @@ window.egovExt = window.egovExt || {};
     }
 
     return false;
+  };
+
+  /**
+   * 行頭の号の見出し（「(1)」「(１)」「（１）」「(1)の2」「(a)」）と、その直後の空白。
+   * 見出しの後ろに空白が無いもの（「(1)に係る」等）は見出しとみなさない。
+   */
+  const ITEM_HEADER_LINE_REGEX = /^([\s　]*)[(（]([0-9０-９]+|[a-zA-Zａ-ｚＡ-Ｚ]{1,4})[)）]((?:の[0-9０-９]+)*)([ \t\r\n　]+)/;
+
+  /**
+   * 号の見出しを「(1) 」の形（半角の見出し＋半角の空白）にそろえる。
+   *
+   * 等幅フォントで見出しの後ろの本文を全角1字の幅の位置に置くため、見出しと空白を合わせた幅を
+   * 全角の字の倍数にする。「(1)」は半角3字なので半角の空白を1つ足して全角2字、「(10)」は半角4字
+   * なので全角の空白を足して全角3字にする（「(1)の2」は「の」が全角なので全角の空白）。
+   * g-reiki 形式では見出し（`<span>(1)</span>`）と空白（`　`）が別のノードにあるので、行の中の
+   * テキストノードをつないで見て、見出しは見出しのノードに、空白は空白のあったノードに書き戻す。
+   * 何度かけても同じ結果になる。
+   * @param {Text[]} nodes - 行の中のテキストノード（文書順）
+   * @returns {boolean} 書き換えたら true
+   */
+  ext.normalizeItemHeaderNodes = function(nodes) {
+    if (!nodes || !nodes.length) return false;
+    const texts = nodes.map(n => n.nodeValue || '');
+    const full = texts.join('');
+    const m = full.match(ITEM_HEADER_LINE_REGEX);
+    if (!m) return false;
+
+    const toHalf = (s) => s.replace(/[０-９ａ-ｚＡ-Ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+    const head = '(' + toHalf(m[2]) + ')' + toHalf(m[3]);
+    const halfUnits = Array.from(head).reduce((n, c) => n + (c.charCodeAt(0) > 0x7F ? 2 : 1), 0);
+    const pad = halfUnits % 2 ? ' ' : '　';
+
+    const headStart = m[1].length;
+    const headEnd = m[0].length - m[4].length;
+    const spaceEnd = m[0].length;
+    if (full.slice(headStart, spaceEnd) === head + pad) return false;
+
+    // [start, end) の字を消し、start を含むノードの start の位置に str を入れる
+    const replaceRange = (start, end, str) => {
+      let offset = 0;
+      let inserted = false;
+      nodes.forEach((node, i) => {
+        const t = texts[i];
+        const nodeStart = offset;
+        const nodeEnd = offset + t.length;
+        offset = nodeEnd;
+        if (nodeEnd <= start || nodeStart >= end) return;
+        const from = Math.max(start, nodeStart) - nodeStart;
+        const to = Math.min(end, nodeEnd) - nodeStart;
+        const piece = inserted ? '' : str;
+        inserted = true;
+        texts[i] = t.slice(0, from) + piece + t.slice(to);
+      });
+    };
+    // 後ろの範囲から書き換える（前を先に変えると後ろの位置がずれる）
+    replaceRange(headEnd, spaceEnd, pad);
+    replaceRange(headStart, headEnd, head);
+    nodes.forEach((node, i) => {
+      if (node.nodeValue !== texts[i]) node.nodeValue = texts[i];
+    });
+    return true;
+  };
+
+  /**
+   * 行（ブロック要素）の号の見出しを「(1) 」の形にそろえる（`ext.normalizeItemHeaderNodes` の要素版）。
+   * @param {HTMLElement} block
+   * @returns {boolean}
+   */
+  ext.normalizeItemHeader = function(block) {
+    if (!block) return false;
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null, false);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!ext.isExcludedIconOrCodeNode(walker.currentNode)) nodes.push(walker.currentNode);
+    }
+    return ext.normalizeItemHeaderNodes(nodes);
   };
 
   /**

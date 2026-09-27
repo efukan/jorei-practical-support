@@ -341,6 +341,15 @@ window.egovExt = window.egovExt || {};
       header.appendChild(titleSpan);
     }
 
+    // 参照先へ移動するボタン（リンク先の行を画面の上に置く）
+    if (ext.createPopupJumpButton && ext.jumpToElement && blockEl.isConnected) {
+      header.appendChild(ext.createPopupJumpButton({
+        label: 'ジャンプ',
+        title: '参照先の条文へ移動',
+        onJump: () => ext.jumpToElement(blockEl)
+      }));
+    }
+
     content.appendChild(header);
 
     content.appendChild(clone);

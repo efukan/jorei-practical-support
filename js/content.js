@@ -109,6 +109,7 @@ window.egovExt = window.egovExt || {};
       if (ext.disableLocalRefs) ext.disableLocalRefs();
       if (ext.removeJumpBar) ext.removeJumpBar();
       if (ext.removeSidebarTOC) ext.removeSidebarTOC();
+      if (ext.clearReturnStack) ext.clearReturnStack();
       // 遅延表示タイマーが走っている可能性があるため、cancel経由で確実に停止させる
       if (ext.referPopupHoverIntent) ext.referPopupHoverIntent.cancel();
       else ext.hidePopup(ext.tooltipEl);
@@ -226,6 +227,7 @@ window.egovExt = window.egovExt || {};
           ext.cancelAllTasks();
           if (ext.removeJumpBar) ext.removeJumpBar();
           if (ext.removeSidebarTOC) ext.removeSidebarTOC();
+          if (ext.clearReturnStack) ext.clearReturnStack();
           if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
           if (ext.updateStatusBadge) ext.updateStatusBadge();
         }
@@ -299,6 +301,8 @@ window.egovExt = window.egovExt || {};
       if (ext.definitionMap) {
         ext.definitionMap.clear();
       }
+      // 戻り先は前の例規の行なので捨てる
+      if (ext.clearReturnStack) ext.clearReturnStack();
     }
 
     if (forceReset) {
