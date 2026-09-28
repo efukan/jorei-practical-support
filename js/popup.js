@@ -53,6 +53,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     console.error("Jorei Pro Popup: Storage retrieval failed, utilizing default values:", e);
   }
 
+  // 版の表示は manifest.json の version を正とする（手書きすると古いまま残る）
+  const versionTag = document.getElementById('version-tag');
+  if (versionTag && chrome.runtime && chrome.runtime.getManifest) {
+    versionTag.textContent = 'v' + chrome.runtime.getManifest().version;
+  }
+
   // Sync state to UI
   for (const key in toggles) {
     if (settings[key] !== undefined && toggles[key]) {

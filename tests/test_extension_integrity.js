@@ -137,6 +137,15 @@ async function main() {
     assert(grids.length >= 2, 'popup.html に settings-grid が2セクション以上存在する');
   });
 
+  runTest('popup.html はスクロールせずにフォント設定が見える並び（読書環境が先頭）であること', () => {
+    const sections = Array.from(popupDoc.querySelectorAll('.section-group'));
+    assert(sections[0] && sections[0].querySelector('#feature-fontFamily'), '最初のセクションにフォントの選択がある');
+    // 全体のオン・オフはヘッダーの中（1段ぶん高さを節約）
+    assert(popupDoc.querySelector('header #feature-global'), '#feature-global がヘッダーにある');
+    // 版の表示は manifest から入れる（手書きすると古いまま残る）
+    assert.strictEqual(popupDoc.getElementById('version-tag').textContent.trim(), '', '版を手書きしない');
+  });
+
   runTest('options.html に定義語カラー設定UI（ピッカー・スウォッチ・プレビュー）が存在すること', () => {
     const colorPicker = optionsDoc.getElementById('def-color-picker');
     assert(colorPicker, 'options.html に #def-color-picker が存在する');
