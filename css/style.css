@@ -1441,56 +1441,56 @@ a.egov-ext-law-doc-link:focus {
   flex-shrink: 0;
 }
 
-/* 元の位置へ戻るボタン（画面下の中央。右下の定義語一覧ボタン・状態バッジと重ならない位置） */
-.egov-ext-return {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  z-index: 9999;
-  display: flex;
-  align-items: stretch;
-  border-radius: 999px;
-  background: var(--md-sys-color-primary, #195872);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-  overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+/* 元の位置へ戻るボタン（右下の状態バッジ「ひもとき稼働中」の中に、縦線で区切って並べる） */
+.egov-ext-status-badge .egov-ext-return {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 2px !important;
+  margin-left: 4px !important;
+  padding-left: 8px !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.45) !important;
+  height: 14px !important;
 }
 
-.egov-ext-return button {
-  border: none;
-  background: transparent;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-  cursor: pointer;
+.egov-ext-status-badge .egov-ext-return button {
+  all: unset;
+  color: #ffffff !important;
+  font: inherit !important;
+  line-height: 20px !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  border-radius: 4px !important;
 }
 
-.egov-ext-return-btn {
-  padding: 8px 10px 8px 16px;
-  white-space: nowrap;
+.egov-ext-status-badge .egov-ext-return-btn {
+  padding: 0 2px !important;
 }
 
-.egov-ext-return-close {
-  padding: 8px 14px 8px 8px;
-  opacity: 0.75;
+.egov-ext-status-badge .egov-ext-return-close {
+  padding: 0 2px 0 4px !important;
+  opacity: 0.75 !important;
 }
 
-.egov-ext-return button:hover {
-  background: rgba(255, 255, 255, 0.14);
-  opacity: 1;
+.egov-ext-status-badge .egov-ext-return-btn:hover {
+  text-decoration: underline !important;
+  text-underline-offset: 2px !important;
 }
 
-.egov-ext-return button:focus-visible {
-  outline: 2px solid #ffffff;
-  outline-offset: -3px;
+.egov-ext-status-badge .egov-ext-return-close:hover {
+  opacity: 1 !important;
 }
 
-@media print {
-  .egov-ext-return {
-    display: none !important;
-  }
+.egov-ext-status-badge .egov-ext-return button:focus-visible {
+  outline: 2px solid #ffffff !important;
+  outline-offset: 1px !important;
+}
+
+/* 号の見出し「(1) 」の箱。字の幅がまちまちなフォントでも、見出しと空白を全角N字ぶん（幅は
+   インラインの min-width）にして本文の頭を揃える。行の text-indent（負の値）を引き継がない */
+.egov-ext-item-head {
+  display: inline-block;
+  white-space: pre;
+  text-indent: 0;
 }
 
 /* 自条例の参照条文プレビューヘッダー */

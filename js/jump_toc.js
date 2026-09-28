@@ -1185,15 +1185,28 @@ window.egovExt = window.egovExt || {};
     return null;
   }
 
-  /** 画面下の「戻る」ボタンを、控えた位置に合わせて出す・消す */
+  /**
+   * 右下の状態バッジ（「ひもとき稼働中」）の中の「戻る」ボタンを、控えた位置に合わせて出す・消す。
+   * バッジは表示のたびに作り直されるので、`ext.updateStatusBadge` からも呼ばれる。
+   */
   function renderReturnButton() {
     let box = document.getElementById('egov-ext-return');
     if (!returnStack.length || !ext.settings || !ext.settings.global) {
       if (box) box.remove();
       return;
     }
+    const badge = document.getElementById('egov-ext-status-badge');
+    if (!badge) {
+      // バッジを作ればその中でこの関数がもう一度呼ばれる
+      if (ext.updateStatusBadge) ext.updateStatusBadge();
+      return;
+    }
+    if (box && box.parentNode !== badge) {
+      box.remove();
+      box = null;
+    }
     if (!box) {
-      box = document.createElement('div');
+      box = document.createElement('span');
       box.id = 'egov-ext-return';
       box.className = 'egov-ext-return';
       box.setAttribute('role', 'group');
@@ -1220,7 +1233,7 @@ window.egovExt = window.egovExt || {};
 
       box.appendChild(back);
       box.appendChild(close);
-      document.body.appendChild(box);
+      badge.appendChild(box);
     }
     const entry = returnStack[returnStack.length - 1];
     const back = box.querySelector('.egov-ext-return-btn');
@@ -1228,6 +1241,7 @@ window.egovExt = window.egovExt || {};
     back.textContent = `↩ ${where}`;
     back.title = returnStack.length > 1 ? `${where}（ほかに ${returnStack.length - 1} か所）` : where;
   }
+  ext.renderReturnButton = renderReturnButton;
 
   /** 表示中の吹き出しをすべて閉じる（遅延表示のタイマーも止める） */
   function hideAllPopups() {

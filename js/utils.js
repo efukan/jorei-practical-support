@@ -833,6 +833,9 @@ window.egovExt = window.egovExt || {};
     } else {
       headerContainer.appendChild(badge);
     }
+
+    // 吹き出し等から移動した後の「↩ 第５条へ戻る」はこのバッジの中に出す
+    if (ext.renderReturnButton) ext.renderReturnButton();
   };
 
   /* ---------------------------------------------------------------------------
@@ -1330,7 +1333,11 @@ window.egovExt = window.egovExt || {};
    * 全角の字の倍数にする。「(1)」は半角3字なので半角の空白を1つ足して全角2字、「(10)」は半角4字
    * なので全角の空白を足して全角3字にする（「(1)の2」は「の」が全角なので全角の空白）。
    * g-reiki 形式では見出し（`<span>(1)</span>`）と空白（`　`）が別のノードにあるので、行の中の
-   * テキストノードをつないで見て、見出しは見出しのノードに、空白は空白のあったノードに書き戻す。
+   * テキストノードをつないで見て、見出しと空白を見出しのノードにまとめる。
+   *
+   * 見出しと空白は `span.egov-ext-item-head`（全角N字ぶんの幅の箱）に入れる。字の幅がまちまちな
+   * フォント（「サイト標準」）では半角の字と空白が全角の倍数にならず、本文の頭や2行目以降と
+   * 揃わないため（半角の空白は特に細く、空白が無いように見える）。
    * 何度かけても同じ結果になる。
    * @param {Text[]} nodes - 行の中のテキストノード（文書順）
    * @returns {boolean} 書き換えたら true
@@ -1346,35 +1353,62 @@ window.egovExt = window.egovExt || {};
     const head = '(' + toHalf(m[2]) + ')' + toHalf(m[3]);
     const halfUnits = Array.from(head).reduce((n, c) => n + (c.charCodeAt(0) > 0x7F ? 2 : 1), 0);
     const pad = halfUnits % 2 ? ' ' : '　';
+    const headText = head + pad;
+    const widthEm = (halfUnits + (pad === ' ' ? 1 : 2)) / 2;
 
     const headStart = m[1].length;
-    const headEnd = m[0].length - m[4].length;
     const spaceEnd = m[0].length;
-    if (full.slice(headStart, spaceEnd) === head + pad) return false;
 
-    // [start, end) の字を消し、start を含むノードの start の位置に str を入れる
-    const replaceRange = (start, end, str) => {
-      let offset = 0;
-      let inserted = false;
-      nodes.forEach((node, i) => {
-        const t = texts[i];
-        const nodeStart = offset;
-        const nodeEnd = offset + t.length;
-        offset = nodeEnd;
-        if (nodeEnd <= start || nodeStart >= end) return;
-        const from = Math.max(start, nodeStart) - nodeStart;
-        const to = Math.min(end, nodeEnd) - nodeStart;
-        const piece = inserted ? '' : str;
-        inserted = true;
-        texts[i] = t.slice(0, from) + piece + t.slice(to);
-      });
-    };
-    // 後ろの範囲から書き換える（前を先に変えると後ろの位置がずれる）
-    replaceRange(headEnd, spaceEnd, pad);
-    replaceRange(headStart, headEnd, head);
+    // 見出しの字がどのノードの何字目から始まるか
+    let offset = 0;
+    let headIdx = -1;
+    for (let i = 0; i < nodes.length; i++) {
+      if (headStart < offset + texts[i].length) { headIdx = i; break; }
+      offset += texts[i].length;
+    }
+    if (headIdx < 0) return false;
+    const headNode = nodes[headIdx];
+    const headFrom = headStart - offset;
+
+    // 既にそろえて箱に入っていれば何もしない
+    const box = headNode.parentNode;
+    if (box && box.classList && box.classList.contains('egov-ext-item-head') &&
+        headFrom === 0 && headNode.nodeValue === headText) {
+      return false;
+    }
+
+    // 見出しと空白を見出しのノードにまとめ、後ろのノードからは消す
+    let pos = offset;
+    for (let i = headIdx; i < nodes.length && pos < spaceEnd; i++) {
+      const t = texts[i];
+      const nodeStart = pos;
+      pos += t.length;
+      if (i === headIdx) {
+        const to = Math.min(spaceEnd, pos) - nodeStart;
+        texts[i] = t.slice(0, headFrom) + headText + t.slice(to);
+      } else {
+        const to = Math.min(spaceEnd, pos) - nodeStart;
+        texts[i] = t.slice(to);
+      }
+    }
     nodes.forEach((node, i) => {
       if (node.nodeValue !== texts[i]) node.nodeValue = texts[i];
     });
+
+    // 見出しと空白だけのテキストノードに切り分けて箱に入れる
+    let target = headNode;
+    if (headFrom > 0) target = target.splitText(headFrom);
+    if (target.nodeValue.length > headText.length) target.splitText(headText.length);
+    const parent = target.parentNode;
+    if (parent && parent.classList && parent.classList.contains('egov-ext-item-head')) {
+      parent.style.minWidth = widthEm + 'em';
+    } else if (parent) {
+      const span = document.createElement('span');
+      span.className = 'egov-ext-item-head';
+      span.style.minWidth = widthEm + 'em';
+      parent.insertBefore(span, target);
+      span.appendChild(target);
+    }
     return true;
   };
 

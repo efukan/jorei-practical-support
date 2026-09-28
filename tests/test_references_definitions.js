@@ -340,6 +340,16 @@ async function main() {
     assert(t('hL20:::2:1-5').startsWith('(1)の2　参与'), t('hL20:::2:1-5'));
     assert(t('hL20:::2:1-6').startsWith('(4) 監事'), '変換済みの形は変えない: ' + t('hL20:::2:1-6'));
     assert(t('hL20:::2:2').includes('ただし、テスト町職員給与条例第４条の例'), '和文の字の間の半角空白を取り除く: ' + t('hL20:::2:2'));
+
+    // 字の幅がまちまちなフォントでも揃うよう、見出しと空白を全角N字ぶんの箱に入れる
+    const box = (id) => q.doc.getElementById('h:' + id).querySelector('.egov-ext-item-head');
+    assert.strictEqual(box('hL20:::2:1-1').textContent, '(1) ');
+    assert.strictEqual(box('hL20:::2:1-1').style.minWidth, '2em');
+    assert.strictEqual(box('hL20:::2:1-4').textContent, '(10)　');
+    assert.strictEqual(box('hL20:::2:1-4').style.minWidth, '3em');
+    assert.strictEqual(box('hL20:::2:1-5').style.minWidth, '4em');
+    assert.strictEqual(box('hL20:::2:1-6').textContent, '(4) ', '変換済みの形でも箱に入れる');
+    assert.strictEqual(q.doc.getElementById('h:hL20:::2:1-1').querySelectorAll('.egov-ext-item-head').length, 1, '箱を二重にしない');
   });
 
   await runTest('g-reiki 形式の見出しと空白が別のノードでも「(1) 」にし、行の途中の「(1)」は見出しにしない', async () => {
@@ -353,6 +363,10 @@ async function main() {
     assert(t('000000002').startsWith('(1) 知事の額'), t('000000002'));
     assert(t('000000003').startsWith('(2) 副知事の額'), t('000000003'));
     assert(t('000000004').includes('前項第１号（１）の額'), '行の途中は全角のまま: ' + t('000000004'));
+    // 別のノードにあった空白も見出しの箱に入る
+    const box = q.doc.getElementById('l000000002').querySelector('.egov-ext-item-head');
+    assert(box && box.textContent === '(1) ', box && box.textContent);
+    assert(!q.doc.getElementById('l000000004').querySelector('.egov-ext-item-head'), '行の途中は箱に入れない');
   });
 
   await runTest('吹き出しの中身にも横書き・半角→全角の変換をかける（他例規・国の法令の本文）', () => {
@@ -426,7 +440,11 @@ async function main() {
     const back = doc5.querySelector('#egov-ext-return .egov-ext-return-btn');
     assert(back, '戻るボタンが出る');
     assert(back.textContent.includes('第５条第１項へ戻る'), back.textContent);
-    back.click();
+    assert(back.closest('#egov-ext-status-badge'), '右下の「ひもとき稼働中」の中に出す');
+    // バッジが作り直されても戻るボタンは残る
+    p5.ext.updateStatusBadge(0);
+    assert(doc5.querySelector('#egov-ext-status-badge #egov-ext-return'), 'バッジを作り直しても残る');
+    back.ownerDocument.querySelector('#egov-ext-return .egov-ext-return-btn').click();
     assert(scrolledBy && typeof scrolledBy.top === 'number', '控えた行へ戻る');
     assert(!doc5.getElementById('egov-ext-return'), '戻り先が無くなればボタンを消す');
     delete doc5.elementFromPoint;
