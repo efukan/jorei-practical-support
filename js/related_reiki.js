@@ -22,6 +22,7 @@ window.egovExt = window.egovExt || {};
     reikiInfoCache: new Map(),     // reikiTitle -> { id, title, municipality_id, reiki_numbers, content }
     previewDomCache: new Map(),    // `${reikiId}:${articleKey}:${paraNum}:${itemNum}` -> HTMLElement
     inFlightFetches: new Map(),    // reikiTitle -> Promise<Object|null>
+    failedTitles: new Set(),       // 直近の取得が通信の失敗で終わった例規名（「収録なし」と区別して案内する）
     aliases: new Map(),            // alias -> fullName (インライン略称定義の対応マップ)
     selfAliases: new Set(),        // この例規自身（改正後の版＝今の本文）を指す略称（「新条例」等）
     oldAliases: new Set(),         // この例規・他例規の改正前・廃止前の版を指す略称（「旧条例」等）
@@ -509,7 +510,13 @@ window.egovExt = window.egovExt || {};
         const base = `/api/reiki/select?wt=json&rows=1&fl=${fl}&q=title:"${encodeURIComponent(cleanTitle)}"`;
 
         const query = async (fq) => {
-          const res = await fetch(fq ? `${base}&fq=${encodeURIComponent(fq)}` : base);
+          const res = await ext.fetchWithRetry(fq ? `${base}&fq=${encodeURIComponent(fq)}` : base);
+          // サーバーの一時的な不調を「収録なし」と記憶しないよう、失敗として扱う
+          if (ext.isTemporaryHttpStatus(res.status)) {
+            const httpErr = new Error(`条例Webアーカイブから応答を得られませんでした（${res.status}）`);
+            httpErr.egovTemporaryError = true;
+            throw httpErr;
+          }
           return res.json();
         };
 
@@ -546,10 +553,20 @@ window.egovExt = window.egovExt || {};
           : null;
         // ヒット・非ヒットとも記憶する。非ヒットは以降まったく問い合わせない。
         cache.set(cleanTitle, doc);
+        ext.relatedReikiState.failedTitles.delete(cleanTitle);
+        ext.relatedReikiState.failedTitles.delete(reikiTitle);
         return doc;
       } catch (err) {
         // 通信エラーは一時的な可能性があるため記憶しない（次回の操作で再試行する）
-        console.warn('egov-ext: Failed to fetch related reiki info for', cleanTitle, err);
+        if (ext.isNetworkError(err) || err.egovTemporaryError) {
+          // 吹き出しは本文の表記（略称・前置き付き）で引くので、両方の名前で控える
+          ext.relatedReikiState.failedTitles.add(cleanTitle);
+          ext.relatedReikiState.failedTitles.add(reikiTitle);
+          // 一時的な失敗は拡張機能の管理画面に警告を積もらせないよう debug で記録する
+          console.debug('egov-ext: related reiki fetch failed (temporary):', cleanTitle, err);
+        } else {
+          console.warn('egov-ext: Failed to fetch related reiki info for', cleanTitle, err);
+        }
         return null;
       } finally {
         inFlights.delete(flightKey);
@@ -814,7 +831,7 @@ window.egovExt = window.egovExt || {};
    * @param {string} rawClause 
    * @returns {HTMLElement}
    */
-  function buildErrorPreviewDOM(title, rawClause) {
+  function buildErrorPreviewDOM(title, rawClause, networkFailed = false) {
     const wrap = document.createElement('div');
     wrap.className = 'egov-ext-popup__scroll egov-ext-related-reiki-preview-wrap';
 
@@ -838,7 +855,7 @@ window.egovExt = window.egovExt || {};
     // 落ち着いた案内文にして下の検索リンクを主役にする。
     const body = document.createElement('div');
     body.className = 'egov-ext-related-reiki-body egov-ext-related-reiki-not-found';
-    body.textContent = 'この例規集には収録がありません。';
+    body.textContent = networkFailed ? ext.NETWORK_ERROR_MESSAGE : 'この例規集には収録がありません。';
     wrap.appendChild(body);
 
     const footer = document.createElement('div');
@@ -901,7 +918,8 @@ window.egovExt = window.egovExt || {};
     if (activeRefEl !== target) return;
 
     if (!info) {
-      ext.setPopupContent(relatedReikiTooltipEl, buildErrorPreviewDOM(title, rawClause));
+      const networkFailed = ext.relatedReikiState.failedTitles.has(title);
+      ext.setPopupContent(relatedReikiTooltipEl, buildErrorPreviewDOM(title, rawClause, networkFailed));
       ext.positionPopup(relatedReikiTooltipEl, target);
       ext.showPopup(relatedReikiTooltipEl);
       return;

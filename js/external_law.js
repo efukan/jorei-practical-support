@@ -390,7 +390,7 @@ window.egovExt = window.egovExt || {};
           if (kanjiLawNum) {
             const numUrl = 'https://laws.e-gov.go.jp/api/2/laws?law_num=' + encodeURIComponent(kanjiLawNum);
             try {
-              const resNum = await fetch(numUrl, {
+              const resNum = await ext.fetchWithRetry(numUrl, {
                 headers: { 'Accept': 'application/json' }
               });
               if (resNum.ok) {
@@ -400,6 +400,8 @@ window.egovExt = window.egovExt || {};
                 }
               }
             } catch (numErr) {
+              // 通信の失敗なら法令名での検索も通らないので、そのまま失敗とする
+              if (ext.isNetworkError(numErr)) throw numErr;
               console.warn('egov-ext: law_num query failed, falling back to law_title:', numErr);
             }
           }
@@ -408,29 +410,35 @@ window.egovExt = window.egovExt || {};
         // 法令番号で特定できなかった場合、法令名による検索（/api/2/laws?law_title=...）へフォールバック
         if (!matched) {
           const titleUrl = 'https://laws.e-gov.go.jp/api/2/laws?law_title=' + encodeURIComponent(cleanName);
-          const res = await fetch(titleUrl, {
+          const res = await ext.fetchWithRetry(titleUrl, {
             headers: { 'Accept': 'application/json' }
           });
-          if (res.ok) {
-            const data = await res.json();
-            if (data && Array.isArray(data.laws) && data.laws.length > 0) {
-              const normTargetLawNum = (targetLawNum && ext.normalizeLawNum) ? ext.normalizeLawNum(targetLawNum) : targetLawNum;
-              if (normTargetLawNum) {
-                matched = data.laws.find(l => {
-                  if (!l.law_info || !l.law_info.law_num) return false;
-                  const normApiLawNum = ext.normalizeLawNum ? ext.normalizeLawNum(l.law_info.law_num) : l.law_info.law_num;
-                  return normApiLawNum === normTargetLawNum;
-                });
-              }
-              if (!matched) {
-                matched = data.laws.find(l => l.revision_info && l.revision_info.law_title === cleanName);
-              }
-              if (!matched) {
-                matched = data.laws.find(l => l.revision_info && l.revision_info.law_title.startsWith(cleanName));
-              }
-              if (!matched && data.laws[0]) {
-                matched = data.laws[0];
-              }
+          // サーバーの一時的な不調（500・503・429等）を「見つからない」と記憶すると、
+          // この画面を開いている間ずっと引けなくなるので、失敗として扱い記憶しない
+          // （該当なしは 200 で空の一覧が返る）
+          if (ext.isTemporaryHttpStatus(res.status)) {
+            const httpErr = new Error(`e-Gov法令APIから応答を得られませんでした（${res.status}）。少し待ってから、もう一度マウスを当ててください。`);
+            httpErr.egovTemporaryError = true;
+            throw httpErr;
+          }
+          const data = res.ok ? await res.json() : null;
+          if (data && Array.isArray(data.laws) && data.laws.length > 0) {
+            const normTargetLawNum = (targetLawNum && ext.normalizeLawNum) ? ext.normalizeLawNum(targetLawNum) : targetLawNum;
+            if (normTargetLawNum) {
+              matched = data.laws.find(l => {
+                if (!l.law_info || !l.law_info.law_num) return false;
+                const normApiLawNum = ext.normalizeLawNum ? ext.normalizeLawNum(l.law_info.law_num) : l.law_info.law_num;
+                return normApiLawNum === normTargetLawNum;
+              });
+            }
+            if (!matched) {
+              matched = data.laws.find(l => l.revision_info && l.revision_info.law_title === cleanName);
+            }
+            if (!matched) {
+              matched = data.laws.find(l => l.revision_info && l.revision_info.law_title.startsWith(cleanName));
+            }
+            if (!matched && data.laws[0]) {
+              matched = data.laws[0];
             }
           }
         }
@@ -468,7 +476,12 @@ window.egovExt = window.egovExt || {};
         ext.externalLawState.notFoundLaws.add(inFlightKey);
         return null;
       } catch (err) {
-        // 通信エラーは一時的な可能性があるため記憶せず、次回の操作で再試行する
+        // 通信エラーは一時的な可能性があるため記憶せず、次回の操作で再試行する。
+        // 吹き出しに理由を出せるよう投げ直す（管理画面に警告を積もらせないよう debug で記録）
+        if (ext.isNetworkError(err) || err.egovTemporaryError) {
+          console.debug('egov-ext: law info fetch failed (temporary):', cleanName, err);
+          throw err;
+        }
         console.warn('egov-ext: Failed to fetch law info for:', cleanName, err);
         return null;
       } finally {
@@ -510,7 +523,7 @@ window.egovExt = window.egovExt || {};
     const fetchPromise = (async () => {
       try {
         const url = 'https://laws.e-gov.go.jp/api/2/law_file/xml/' + encodeURIComponent(lawId);
-        const res = await fetch(url, {
+        const res = await ext.fetchWithRetry(url, {
           headers: { 'Accept': 'application/xml, text/xml, */*' }
         });
         if (!res.ok) return null;
@@ -526,6 +539,11 @@ window.egovExt = window.egovExt || {};
         ext.externalLawState.lawXmlCache.set(lawId, doc);
         return doc;
       } catch (err) {
+        // 通信の失敗は一時的なものなので記憶せず、吹き出しに理由を出せるよう投げ直す
+        if (ext.isNetworkError(err)) {
+          console.debug('egov-ext: law XML fetch failed (temporary):', lawId, err);
+          throw err;
+        }
         console.warn('egov-ext: Failed to fetch law XML for:', lawId, err);
         return null;
       } finally {

@@ -1587,6 +1587,57 @@ async function main() {
     }
   });
 
+  await runTestAsync('通信の一時的な失敗は1回取り直し、「見つからない」と記憶しない', async () => {
+    const origWindowFetch = window.fetch;
+    const origGlobalFetch = global.fetch;
+    const setFetch = (fn) => { window.fetch = fn; global.fetch = fn; };
+    const netFail = () => { throw new TypeError('Failed to fetch'); };
+
+    try {
+      // 1回目だけ通信が失敗 → 取り直して成功する
+      let n = 0;
+      setFetch(async () => { n++; if (n === 1) netFail(); return { ok: true, status: 200 }; });
+      const res = await ext.fetchWithRetry('https://example.invalid/a', undefined, 0);
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(n, 2, '1回だけ取り直すこと');
+
+      // 2回とも失敗 → 案内文付きのエラー
+      n = 0;
+      setFetch(async () => { n++; netFail(); });
+      await assert.rejects(ext.fetchWithRetry('https://example.invalid/b', undefined, 0),
+        err => err.egovNetworkError === true && err.message === ext.NETWORK_ERROR_MESSAGE);
+      assert.strictEqual(n, 2);
+
+      // サーバーが応答した失敗（404等）は取り直さない
+      n = 0;
+      setFetch(async () => { n++; return { ok: false, status: 404 }; });
+      await ext.fetchWithRetry('https://example.invalid/c', undefined, 0);
+      assert.strictEqual(n, 1);
+
+      // 他例規: サーバーの一時的な不調（503）を「収録なし」と記憶せず、次のホバーで取り直す
+      const { fetchReikiInfo } = ext._relatedReikiInternals;
+      ext.relatedReikiState.reikiInfoCache.clear();
+      ext.relatedReikiState.inFlightFetches.clear();
+      ext.relatedReikiState.failedTitles.clear();
+      ext.relatedReikiState.municipalityId = '162019';
+      ext.relatedReikiState.collection = null;
+      setFetch(async () => ({ ok: false, status: 503, json: async () => { throw new SyntaxError('not json'); } }));
+      assert.strictEqual(await fetchReikiInfo('架空例規イプシロン条例', false), null);
+      assert(!ext.relatedReikiState.reikiInfoCache.has('架空例規イプシロン条例'), '一時的な不調を記憶している');
+      assert(ext.relatedReikiState.failedTitles.has('架空例規イプシロン条例'), '通信の失敗として控えていない');
+      setFetch(async () => ({ ok: true, status: 200, json: async () => ({ response: { numFound: 1, docs: [{ id: 'x1', title: '架空例規イプシロン条例' }] } }) }));
+      const info = await fetchReikiInfo('架空例規イプシロン条例', false);
+      assert.strictEqual(info && info.id, 'x1', '復旧後に取り直せていない');
+      assert(!ext.relatedReikiState.failedTitles.has('架空例規イプシロン条例'));
+    } finally {
+      window.fetch = origWindowFetch;
+      global.fetch = origGlobalFetch;
+      ext.relatedReikiState.reikiInfoCache.clear();
+      ext.relatedReikiState.inFlightFetches.clear();
+      ext.relatedReikiState.failedTitles.clear();
+    }
+  });
+
   runTest('例規名の冒頭の都道府県名から都道府県の municipality_id を解決する', () => {
     const { getPrefectureMunicipalityId } = ext._relatedReikiInternals;
 

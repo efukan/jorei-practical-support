@@ -1443,5 +1443,54 @@ window.egovExt = window.egovExt || {};
     return name;
   };
 
+  /**
+   * 通信の失敗（回線の瞬断・ページ移動による中断等）で fetch が投げる TypeError か。
+   * サーバーが応答を返した失敗（404・500等）は含まない。
+   * @param {*} err
+   * @returns {boolean}
+   */
+  ext.isNetworkError = function(err) {
+    return !!err && (err.name === 'TypeError' || err.egovNetworkError === true);
+  };
+
+  /**
+   * サーバーの一時的な不調を表す HTTP ステータスか（時間をおけば取れる見込みがあるもの）。
+   * @param {number} status
+   * @returns {boolean}
+   */
+  ext.isTemporaryHttpStatus = function(status) {
+    return status === 429 || status >= 500;
+  };
+
+  /** 吹き出し等に出す、通信の失敗の案内 */
+  ext.NETWORK_ERROR_MESSAGE = '通信に失敗しました。少し待ってから、もう一度マウスを当ててください。';
+
+  /**
+   * 通信が失敗したときに1回だけ取り直す fetch。
+   * 一時的な失敗で吹き出しがエラーになり、拡張機能の管理画面に警告が積もるのを防ぐ。
+   * 取り直しても失敗したら、egovNetworkError を付けた Error を投げる。
+   * @param {string} url
+   * @param {RequestInit} [init]
+   * @param {number} [retryDelay=700] - 取り直すまでの待ち時間（ミリ秒）
+   * @returns {Promise<Response>}
+   */
+  ext.fetchWithRetry = async function(url, init, retryDelay = 700) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      if (!ext.isNetworkError(err)) throw err;
+      await new Promise(resolve => setTimeout(resolve, retryDelay));
+      try {
+        return await fetch(url, init);
+      } catch (err2) {
+        if (!ext.isNetworkError(err2)) throw err2;
+        const netErr = new Error(ext.NETWORK_ERROR_MESSAGE);
+        netErr.egovNetworkError = true;
+        netErr.cause = err2;
+        throw netErr;
+      }
+    }
+  };
+
 })(window.egovExt);
 
