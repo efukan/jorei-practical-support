@@ -40,7 +40,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     toc: true,
     fontSize: 'default',
     lineHeight: 'default',
-    fontFamily: 'default'
+    fontFamily: 'ud-gothic'
   };
   
   let settings = defaultSettings;

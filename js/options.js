@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     toc: true,
     fontSize: 'default',
     lineHeight: 'default',
-    fontFamily: 'default'
+    fontFamily: 'ud-gothic'
   };
   
   let settings = defaultSettings;
@@ -129,11 +129,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       relaxed: '1.8',
       loose: '2.0'
     };
+    // 本文に使うものと同じ並び（js/utils.js の ext.READING_FONT_FAMILIES）
     const fontFamilies = {
       default: 'inherit',
-      'ud-gothic': '"BIZ UDGothic", "Hiragino Kaku Gothic ProN", "Meiryo", "MS Gothic", monospace',
-      'gothic': '"Hiragino Kaku Gothic ProN", "MS Gothic", "Osaka-Mono", monospace',
-      'mincho': '"BIZ UDMincho", "Hiragino Mincho ProN", "MS Mincho", "Yu Mincho", serif, monospace'
+      'ud-gothic': '"BIZ UDGothic", "MS Gothic", "Osaka-Mono", "Osaka−等幅", "Hiragino Kaku Gothic ProN", monospace',
+      'gothic': '"MS Gothic", "Osaka-Mono", "Osaka−等幅", "BIZ UDGothic", "Hiragino Kaku Gothic ProN", monospace',
+      'mincho': '"BIZ UDMincho", "MS Mincho", "Hiragino Mincho ProN", serif'
     };
 
     readingPreview.style.fontSize = fontSizes[settings.fontSize] || fontSizes.default;

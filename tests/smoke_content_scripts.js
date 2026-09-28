@@ -625,7 +625,7 @@ async function runAllChecks() {
     assert.strictEqual(ext.settings.definitionColor, '#6a4b8c');
     assert.strictEqual(ext.settings.fontSize, 'default');
     assert.strictEqual(ext.settings.lineHeight, 'default');
-    assert.strictEqual(ext.settings.fontFamily, 'default');
+    assert.strictEqual(ext.settings.fontFamily, 'ud-gothic');
     return `${keys.length} keys (jump=true, toc=true, externalLaw=true, relatedReiki=true, definitionColor=${ext.settings.definitionColor}, fontSize=${ext.settings.fontSize})`;
   });
 
@@ -648,6 +648,13 @@ async function runAllChecks() {
     assert.strictEqual(rootStyle.getPropertyValue('--egov-line-height'), '2.1');
     assert(rootStyle.getPropertyValue('--egov-font-family').includes('BIZ UDGothic'));
     assert(!rootStyle.getPropertyValue('--egov-font-family').includes('BIZ UDPGothic'), 'プロポーショナルのP付きフォントではないこと');
+    assert(document.documentElement.classList.contains('egov-ext-monospace'), '等幅のフォントではカーニング・約物の詰めを止める');
+    {
+      // 本当の等幅フォントを先に並べ、字の幅がまちまちなヒラギノは最後の候補にする
+      const stack = rootStyle.getPropertyValue('--egov-font-family');
+      assert(stack.indexOf('Hiragino') > stack.indexOf('MS Gothic'), stack);
+      assert(stack.indexOf('Hiragino') > stack.indexOf('Osaka-Mono'), stack);
+    }
 
     // gothic (等幅ゴシック)
     ext.applyReadingEnv({ fontSize: 'default', lineHeight: 'default', fontFamily: 'gothic' });
@@ -665,6 +672,7 @@ async function runAllChecks() {
     assert.strictEqual(rootStyle.getPropertyValue('--egov-font-size'), '');
     assert.strictEqual(rootStyle.getPropertyValue('--egov-line-height'), '');
     assert.strictEqual(rootStyle.getPropertyValue('--egov-font-family'), '');
+    assert(!document.documentElement.classList.contains('egov-ext-monospace'), 'サイト標準では字の詰めを変えない');
     return '等幅タイポグラフィCSS変数 OK';
   });
 

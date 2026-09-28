@@ -24,6 +24,16 @@
   font-feature-settings: "palt" 0, "pwid" 0;
 }
 
+/* 等幅のフォントを選んだとき: かなのカーニングと約物（、。「」（）等）の詰めを止め、どの字も全角の幅にする
+   （ヒラギノではこの2つで「し」「よ」「）」の後ろの字が全角の格子から外れる） */
+html.egov-ext-monospace #primaryInner2,
+html.egov-ext-monospace #primary,
+html.egov-ext-monospace .reiki-detail #content,
+html.egov-ext-monospace .reiki-detail .LawBody {
+  font-kerning: none !important;
+  text-spacing-trim: space-all !important;
+}
+
 /* 本文内の各段落・行要素も自然に継承 */
 #primaryInner2 p,
 #primaryInner2 div,

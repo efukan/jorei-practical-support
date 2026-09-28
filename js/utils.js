@@ -30,7 +30,7 @@ window.egovExt = window.egovExt || {};
     relatedReiki: true,
     fontSize: 'default',
     lineHeight: 'default',
-    fontFamily: 'default'
+    fontFamily: 'ud-gothic'
   };
 
   /**
@@ -66,6 +66,27 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
+   * 読書環境の「フォント種類」の選択肢と、実際に使うフォントの並び（外部通信ゼロ、OSに入っているフォント）。
+   * 半角の字がすべて全角のちょうど半分の幅になる本当の等幅フォントを先に並べ、どれも無いときだけ
+   * ヒラギノにする。
+   * - BIZ UDゴシック・BIZ UD明朝（Pなし）: Windows 10 以降は標準。Mac は追加が必要
+   * - MS ゴシック・MS 明朝: Windows 標準
+   * - Osaka−等幅（Osaka-Mono）: Mac で Font Book から追加したとき
+   * - ヒラギノ: Mac 標準。全角の字は全角の幅でそろうが、半角の字は字ごとに幅が違う（「(」は全角の0.36、
+   *   「1」は0.66）。本文の英数字は全角にし、号の見出しは幅を決めた箱に入れているので、縦の揃いは保たれる。
+   *   OpenType の "hwid"（半角幅の字形）は全角の数字・かな・括弧まで半角幅にしてしまうので使えない。
+   *   また、かなのカーニング（「し」「よ」が全角の0.94〜0.97になる）と Chrome の約物の詰め
+   *   （text-spacing-trim）で字がずれるので、等幅のフォントを選んだときは両方を止める
+   *   （html.egov-ext-monospace。css/style.css）。
+   */
+  ext.READING_FONT_FAMILIES = {
+    'ud-gothic': '"BIZ UDGothic", "MS Gothic", "Osaka-Mono", "Osaka−等幅", "Hiragino Kaku Gothic ProN", monospace',
+    'ud': '"BIZ UDGothic", "MS Gothic", "Osaka-Mono", "Osaka−等幅", "Hiragino Kaku Gothic ProN", monospace',
+    'gothic': '"MS Gothic", "Osaka-Mono", "Osaka−等幅", "BIZ UDGothic", "Hiragino Kaku Gothic ProN", monospace',
+    'mincho': '"BIZ UDMincho", "MS Mincho", "Hiragino Mincho ProN", serif'
+  };
+
+  /**
    * 読書環境カスタマイズ（フォント・文字サイズ・行間）用のCSS変数をルート要素（:root）に適用する関数
    * @param {Object} [options] - 設定オブジェクト
    */
@@ -75,16 +96,13 @@ window.egovExt = window.egovExt || {};
     if (!root || !root.style) return;
 
     // 1. フォントファミリー（外部通信ゼロ、OSローカル等幅フォントスタック）
-    const fontMap = {
-      'ud-gothic': '"BIZ UDGothic", "Hiragino Kaku Gothic ProN", "Meiryo", "MS Gothic", monospace',
-      'ud': '"BIZ UDGothic", "Hiragino Kaku Gothic ProN", "Meiryo", "MS Gothic", monospace',
-      'gothic': '"Hiragino Kaku Gothic ProN", "MS Gothic", "Osaka-Mono", monospace',
-      'mincho': '"BIZ UDMincho", "Hiragino Mincho ProN", "MS Mincho", "Yu Mincho", serif, monospace'
-    };
+    const fontMap = ext.READING_FONT_FAMILIES;
     if (opts.fontFamily && fontMap[opts.fontFamily]) {
       root.style.setProperty('--egov-font-family', fontMap[opts.fontFamily]);
+      root.classList.add('egov-ext-monospace');
     } else {
       root.style.removeProperty('--egov-font-family');
+      root.classList.remove('egov-ext-monospace');
     }
 
     // 2. 文字サイズ

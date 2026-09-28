@@ -201,7 +201,7 @@ async function main() {
     assert.strictEqual(popupSettings.highlightControl, 'subtle', 'highlightControl は subtle (目立たなくする) であること');
     assert.strictEqual(popupSettings.fontSize, 'default', 'fontSize は default であること');
     assert.strictEqual(popupSettings.lineHeight, 'default', 'lineHeight は default であること');
-    assert.strictEqual(popupSettings.fontFamily, 'default', 'fontFamily は default であること');
+    assert.strictEqual(popupSettings.fontFamily, 'ud-gothic', 'fontFamily は ud-gothic (UD等幅ゴシック) であること');
     assert.strictEqual(popupSettings.definitionColor, '#6a4b8c', 'definitionColor は #6a4b8c であること');
 
     const booleanTrueKeys = [
