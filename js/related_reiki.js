@@ -65,7 +65,9 @@ window.egovExt = window.egovExt || {};
     '市の規則', '県の規則', '町の規則', '村の規則',
     '市の条例', '県の条例', '町の条例', '村の条例',
     '都の条例', '府の条例', '道の条例',
-    '国の規則', '国の法令', '国の法律'
+    '国の規則', '国の法令', '国の法律',
+    '運営規程', '重要事項に関する規程', '事項に関する規程', '就業規則',
+    '処務規程', '管理規程', '利用規程', '業務規程', '会計規程', '経理規程', '服務規程', '給与規程', '保安規程', '予防規程'
   ]);
 
   /**
@@ -87,7 +89,7 @@ window.egovExt = window.egovExt || {};
    * 本文内のインライン略称定義（例: 「（...。以下「給与条例」という。）」、「（...。以下「条例」という。）」等）を検出する正規表現
    */
   const REIKI_ALIAS_SCAN_REGEX = new RegExp(
-    `([一-龠ぁ-んァ-ヶa-zA-Z0-9０-９ー、]{2,50}${REIKI_SUFFIX_PATTERN})\\s*[（\\(][^）\\)]*?以下(?:[^「」。（）()]{0,30}?において)?(?:単に)?「([^」]+)」と(?:いう|総称する|いい|称する)[^）\\)]*?[\\)）]`,
+    `([一-龠々ぁ-んァ-ヶa-zA-Z0-9０-９ー・、]{2,65}${REIKI_SUFFIX_PATTERN})\\s*[（\\(][^）\\)]*?以下(?:[^「」。（）()]{0,30}?において)?(?:単に)?「([^」]+)」と(?:いう|総称する|いい|称する)[^）\\)]*?[\\)）]`,
     'g'
   );
 
@@ -99,9 +101,23 @@ window.egovExt = window.egovExt || {};
     if (!container) return;
     ext.relatedReikiState.selfAliases.clear();
     ext.relatedReikiState.oldAliases.clear();
-    const text = container.textContent || '';
+    // 隣接する表セルや段落のテキスト結合を防ぎ、読替表のセル内の置換字句（「以下「条例」という。」等）を除外して走査する
+    let text = '';
+    if (ext.collectLeafBlocks) {
+      const blocks = ext.collectLeafBlocks(container);
+      if (blocks && blocks.length > 0) {
+        text = blocks
+          .filter(b => !(ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(b)))
+          .map(b => b.textContent || '')
+          .join('\n');
+      }
+    }
+    if (!text) {
+      text = container.textContent || '';
+    }
     if (!text || !REIKI_SUFFIXES.some(s => text.includes(s))) return;
     const selfTitle = (ext.relatedReikiState.thisReikiTitle || '').replace(/^[○●◎・※＊\s\u3000]+/, '').trim();
+    const seenAliasesInScan = new Set();
 
     REIKI_ALIAS_SCAN_REGEX.lastIndex = 0;
     let match;
@@ -130,7 +146,8 @@ window.egovExt = window.egovExt || {};
       }
       // 「条例」「規則」「規程」等の単体サフィックスであっても、定義元が正式な他例規名であれば登録を許可する
       if (cleanAlias && cleanFullName && cleanAlias !== cleanFullName && !isExcludedReikiTitle(cleanFullName)) {
-        if (!ext.relatedReikiState.aliases.has(cleanAlias)) {
+        if (!seenAliasesInScan.has(cleanAlias)) {
+          seenAliasesInScan.add(cleanAlias);
           ext.relatedReikiState.aliases.set(cleanAlias, cleanFullName);
         }
       }
@@ -245,6 +262,11 @@ window.egovExt = window.egovExt || {};
     // 1. 除外定数セットに含まれるか
     if (EXCLUDED_TERMS.has(trimmed)) return true;
 
+    // 1-b. 事業所・施設等の内部規程（「運営規程」「重要事項に関する規程」「就業規則」等）は自治体例規ではないので除外
+    if (/(?:重要)?事項に関する規程$/.test(trimmed) || /^(?:事業|施設|事業所|病院|指定[^\s、。]{1,20})の?(?:運営|管理|処務|利用|業務|就業|保安|予防)(?:に関する|についての)?(?:規程|規則)$/.test(trimmed)) {
+      return true;
+    }
+
     // 2. 元号＋年で始まる公布日・沿革情報（例: 平成11年12月14日条例、令和4年条例等）
     if (/^(?:明治|大正|昭和|平成|令和)[0-9０-９一二三四五六七八九十百千]+年/.test(trimmed)) return true;
 
@@ -253,7 +275,7 @@ window.egovExt = window.egovExt || {};
     //      〔〕付きの注記は記号混入（ルール3）で除外できるが、()付きの略記形は素通りしていた。
     if (/^(?:明|大|昭|平|令)[0-9０-９]{1,2}(?:条例|規則|規程)[0-9０-９]*$/.test(trimmed)) return true;
     //      元号を略さない・漢数字の形もある（「(令和七条例二六・追加)」「(平成一九条例四・一部改正)」）
-    if (/^(?:明治|大正|昭和|平成|令和|明|大|昭|平|令)(?:元|[0-9０-９〇一二三四五六七八九十百]{1,4})年?(?:条例|規則|規程)[0-9０-９〇一二三四五六七八九十百]*$/.test(trimmed)) return true;
+    if (/^(?:明治|大正|昭和|平成|令和|明|大|昭|平|令)(?:元|[0-9０-９〇一二三四五六七八九十百]{1,4})年?(?:条例|規則|規程)[0-9０-９〇一二三四五六七八九十百]*(?:・.*)?$/.test(trimmed)) return true;
 
     // 3. 括弧・ブラケット記号混入の除外
     if (/[〔〕【】［］\[\]]/.test(trimmed)) return true;
@@ -285,8 +307,8 @@ window.egovExt = window.egovExt || {};
     //    名称の途中に版の指定が挟まる形（「行つた改正前の町税条例」「による改正後の条例」）も同じ
     if (/(?:改正|廃止)[前後]の/.test(trimmed)) return true;
 
-    // 9. 動詞連体形（〜有する、〜有しない、〜行う、〜いる等）＋例規サフィックス（※「〜に関する条例」は保護）
-    if (new RegExp(`(?:有する|有しない|行う|定めた|掲げた|規定した|できる|いる|いない)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    // 9. 動詞連体形（〜有する、〜有しない、〜行う、〜いる、〜された等）＋例規サフィックス（※「〜に関する条例」は保護）
+    if (new RegExp(`(?:有する|有しない|行う|定めた|掲げた|規定した|[一-龠々]{2}された|できる|いる|いない)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
 
     // 9-b. 地の文の切れ端（動詞の活用語尾・連体修飾）で始まるもの
     //      例:「…できる規則」→「きる規則」、「第５項に規定する条例」→「規定する条例」、
@@ -301,11 +323,11 @@ window.egovExt = window.egovExt || {};
     // 10. 「その他の規程」「その他の条例」「及び規則」等の並立語句
     if (new RegExp(`(?:その他[の]?|及び|並びに|又は|若しくは)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
 
-    // 11. 直前が文の切れ端の助詞（「て」「で」「に」「を」「は」「が」「ば」＋例規サフィックス）
+    // 11. 直前が文の切れ端の助詞（「て」「で」「に」「を」「は」「が」「ば」「のうち」等＋例規サフィックス）
     //     例:「地方公共団体が設置する公共掲示板に規則で定めるところにより…」の
-    //     「設置する公共掲示板に規則」を例規名として拾わないための地の文ガード。
+    //     「設置する公共掲示板に規則」や「事項のうち規則」を例規名として拾わないための地の文ガード。
     //     ※「も」は実在する例規名（「◯◯市子ども条例」等）の末尾に現れるため加えてはならない。
-    if (new RegExp(`[てにではがをば]${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    if (new RegExp(`(?:のうち|うちの|において|により|によって|として|であって|[てにではがをば])${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
     if (/^(?:それぞれの|それぞれの設置)/.test(trimmed)) return true;
 
     // 12. 指示代名詞（「この条例」「その規則」「当該条例」）を含む地の文
@@ -356,10 +378,11 @@ window.egovExt = window.egovExt || {};
    * グループ9: 号枝番 [任意]
    */
   function getRelatedReikiRegex() {
-    // 読点・句点は例規名の途中では拾わない（地の文を巻き込まないための境界）。
-    // 「，」「．」は松山市など西日本の多くの自治体が読点・句点として用いる表記であり、
-    // 「、」「。」と同じ区切りとして扱う（両者で挙動が変わらないようにする）。
-    const baseReikiPattern = `[^\\s\\u3000、。，．（）()「」『』〔〕【】［］\\[\\]○●◎・:：]{2,40}${REIKI_SUFFIX_PATTERN}`;
+    // 読点・句点は原則として例規名の途中では拾わないが、「人員、設備及び運営」「勤務時間、休日及び休暇」のような
+    // 題名内部の並列（「、◯◯及び」「、◯◯並びに」）と中黒（「教育・保育」）は例規名の一部として許容する。
+    // また、条番号（「第◯条」等）をまたいで後続の「規則」「条例」へ貪欲連結しないよう負の先読みを入れる。
+    const tokenCore = `(?:(?!第[0-9０-９一二三四五六七八九十百千]+[条項号])[^\\s\\u3000、。，．（）()「」『』〔〕【】［］\\[\\]○●◎:：])`;
+    const baseReikiPattern = `(?:${tokenCore}+(?:[、，][一-龠々ぁ-んァ-ヶー・]{1,15}(?:及び|並びに)))?${tokenCore}{2,50}${REIKI_SUFFIX_PATTERN}`;
     const aliasKeys = (ext.relatedReikiState && ext.relatedReikiState.aliases)
       ? Array.from(ext.relatedReikiState.aliases.keys())
       : [];
@@ -832,6 +855,7 @@ window.egovExt = window.egovExt || {};
    * @returns {HTMLElement}
    */
   function buildErrorPreviewDOM(title, rawClause, networkFailed = false) {
+    const resolvedTitle = (ext.relatedReikiState && ext.relatedReikiState.aliases && ext.relatedReikiState.aliases.get(title)) || title;
     const wrap = document.createElement('div');
     wrap.className = 'egov-ext-popup__scroll egov-ext-related-reiki-preview-wrap';
 
@@ -845,7 +869,7 @@ window.egovExt = window.egovExt || {};
 
     const titleSpan = document.createElement('span');
     titleSpan.className = 'egov-ext-related-reiki-title';
-    titleSpan.textContent = `${title} ${rawClause || ''}`.trim();
+    titleSpan.textContent = `${resolvedTitle} ${rawClause || ''}`.trim();
     header.appendChild(titleSpan);
 
     wrap.appendChild(header);
@@ -863,15 +887,15 @@ window.egovExt = window.egovExt || {};
 
     const muniId = ext.relatedReikiState.municipalityId;
     const searchUrl = muniId
-      ? `/?keyword=${encodeURIComponent(title)}&municipality_id=${muniId}`
-      : `/?keyword=${encodeURIComponent(title)}`;
+      ? `/?keyword=${encodeURIComponent(resolvedTitle)}&municipality_id=${muniId}`
+      : `/?keyword=${encodeURIComponent(resolvedTitle)}`;
 
     const link = document.createElement('a');
     link.className = 'egov-ext-related-reiki-link-btn';
     link.href = searchUrl;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.textContent = `条例Webアーカイブで「${title}」を検索 ↗`;
+    link.textContent = `条例Webアーカイブで「${resolvedTitle}」を検索 ↗`;
     footer.appendChild(link);
 
     wrap.appendChild(footer);
@@ -895,6 +919,8 @@ window.egovExt = window.egovExt || {};
 
     if (!title || !articleKey) return;
 
+    const resolvedTitle = (ext.relatedReikiState && ext.relatedReikiState.aliases && ext.relatedReikiState.aliases.get(title)) || title;
+
     relatedReikiTooltipEl = ext.ensurePopupEl(relatedReikiTooltipEl, 'egov-ext-popup egov-ext-popup--related-reiki');
 
     const cacheKey = `${title}:${articleKey}:${paraNum}:${itemNum}`;
@@ -907,7 +933,7 @@ window.egovExt = window.egovExt || {};
     }
 
     // 1. ローディング表示
-    ext.setPopupContent(relatedReikiTooltipEl, buildLoadingPreviewDOM(title, rawClause));
+    ext.setPopupContent(relatedReikiTooltipEl, buildLoadingPreviewDOM(resolvedTitle, rawClause));
     ext.positionPopup(relatedReikiTooltipEl, target);
     ext.showPopup(relatedReikiTooltipEl);
 
@@ -918,8 +944,8 @@ window.egovExt = window.egovExt || {};
     if (activeRefEl !== target) return;
 
     if (!info) {
-      const networkFailed = ext.relatedReikiState.failedTitles.has(title);
-      ext.setPopupContent(relatedReikiTooltipEl, buildErrorPreviewDOM(title, rawClause, networkFailed));
+      const networkFailed = ext.relatedReikiState.failedTitles.has(title) || ext.relatedReikiState.failedTitles.has(resolvedTitle);
+      ext.setPopupContent(relatedReikiTooltipEl, buildErrorPreviewDOM(resolvedTitle, rawClause, networkFailed));
       ext.positionPopup(relatedReikiTooltipEl, target);
       ext.showPopup(relatedReikiTooltipEl);
       return;
@@ -1015,6 +1041,7 @@ window.egovExt = window.egovExt || {};
    */
   function processBlockForRelatedReiki(block) {
     if (!block || block.nodeType !== Node.ELEMENT_NODE) return;
+    if (ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(block)) return;
 
     // 既存の拡張機能マークアップ（自条例参照、国の法令引用等）の中は走査しない
     if (block.closest && (
@@ -1086,8 +1113,9 @@ window.egovExt = window.egovExt || {};
 
         // 登録略称（「条例」「規則」「規程」「給与条例」等）の後方一致走査
         // 例: 「に規定する条例」->「条例」、「に基づく規則」->「規則」
+        // ※公布番号（rawNum）を伴う初出例規名は正式名称そのものなので略称に縮小しない
         let aliasFound = false;
-        if (ext.relatedReikiState && ext.relatedReikiState.aliases) {
+        if (!rawNum && ext.relatedReikiState && ext.relatedReikiState.aliases) {
           const sortedAliases = Array.from(ext.relatedReikiState.aliases.keys())
             .sort((a, b) => b.length - a.length);
           for (const alias of sortedAliases) {
@@ -1100,8 +1128,19 @@ window.egovExt = window.egovExt || {};
               }
               const prefixPart = rawTitle.substring(0, cutIdx);
               const prevChar = rawTitle[cutIdx - 1];
-              // 直前が漢字以外（ひらがな、助詞、記号）または前置修飾表現で終わる場合
-              if (!/[\u4e00-\u9faf]/.test(prevChar) || /(?:に関する|に関し|に係る|について|に基づく|に基づき|による|により|によって|に掲げる|掲げる|に定める|定める|に規定する|規定する)$/.test(prefixPart)) {
+              // 略称が汎用サフィックス単体（「条例」「規則」「規程」等）の場合、「◯◯に関する条例」「◯◯を定める条例」「◯◯市手数料条例」等の
+              // 正式な他例規名を「条例」単体に誤縮小しないよう、直前が地の文の文脈境界である場合のみ縮小する
+              if (REIKI_SUFFIXES.includes(alias)) {
+                if (/(?:による|により|によって|に基づく|に基づき|において|(?<!を)(?:に掲げる|掲げる|に定める|定める|に規定する|規定する)|[一-龠々]{2}(?:された|した)|のうち|うちの|及び|並びに|又は|若しくは|(?:第[0-9０-９一二三四五六七八九十百千]+[条項号]|前[条項号段]|次[条項号段]|同[条項号段]|この|その|当該)の|[がはへでと、，]|(?<!を定める|を改正する|を廃止する|を統一する)を|(?<!に関する|に関し|について|に係る|に伴う|に対する|的に|並びに)に)$/.test(prefixPart)) {
+                  cleanTitle = alias;
+                  prefixOffset = cutIdx;
+                  aliasFound = true;
+                  break;
+                }
+                continue;
+              }
+              // 固有略称（「給与条例」「勤務時間条例」等）の場合: 直前が漢字以外または前置修飾表現で終わる場合
+              if (!/[\u4e00-\u9faf々]/.test(prevChar) || /(?:に関する|に関し|に係る|について|に基づく|に基づき|による|により|によって|(?<!を)(?:に掲げる|掲げる|に定める|定める|に規定する|規定する))$/.test(prefixPart)) {
                 cleanTitle = alias;
                 prefixOffset = cutIdx;
                 aliasFound = true;
@@ -1114,7 +1153,7 @@ window.egovExt = window.egovExt || {};
         if (!aliasFound && ext.cleanPrefixFromLawName) {
           cleanTitle = ext.cleanPrefixFromLawName(rawTitle);
           if (cleanTitle !== rawTitle) {
-            prefixOffset = rawTitle.indexOf(cleanTitle);
+            prefixOffset = rawTitle.lastIndexOf(cleanTitle);
             if (prefixOffset < 0) prefixOffset = 0;
           }
         }
@@ -1180,6 +1219,8 @@ window.egovExt = window.egovExt || {};
           frag.appendChild(document.createTextNode(text.substring(lastIdx, m.start)));
         }
 
+        const resolvedSearchTitle = (ext.relatedReikiState && ext.relatedReikiState.aliases && ext.relatedReikiState.aliases.get(m.title)) || m.title;
+
         if (!m.rawClause || !m.articleKey) {
           // パターンA: 条番号なし（例規名単体） ➔ 直接ジャンプリンク
           // 親がすでに <a> の場合は不正な <a> ネストを回避するため <span> に role="link" を付与
@@ -1196,13 +1237,13 @@ window.egovExt = window.egovExt || {};
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
           }
-          link.title = `条例Webアーカイブで「${m.title}」を開く（別タブ）`;
+          link.title = `条例Webアーカイブで「${resolvedSearchTitle}」を開く（別タブ）`;
 
           // 初期 href は検索または未定
           const muniId = ext.relatedReikiState.municipalityId;
           const initialHref = muniId
-            ? `/?keyword=${encodeURIComponent(m.title)}&municipality_id=${muniId}`
-            : `/?keyword=${encodeURIComponent(m.title)}`;
+            ? `/?keyword=${encodeURIComponent(resolvedSearchTitle)}&municipality_id=${muniId}`
+            : `/?keyword=${encodeURIComponent(resolvedSearchTitle)}`;
           if (!isNestedInA) {
             link.href = initialHref;
           } else {
@@ -1281,7 +1322,7 @@ window.egovExt = window.egovExt || {};
           if (m.itemNum) span.dataset.itemNum = m.itemNum;
           span.tabIndex = 0;
           span.setAttribute('role', 'button');
-          span.title = `同一自治体の例規「${m.title}」${m.rawClause}の条文プレビューを表示`;
+          span.title = `同一自治体の例規「${resolvedSearchTitle}」${m.rawClause}の条文プレビューを表示`;
 
           // キーボード・マウス直接バインド（委譲リスナー遮断時も確実に発火）
           span.addEventListener('mouseenter', (e) => { if (hoverIntent) hoverIntent.enter(e.currentTarget); });
@@ -1310,8 +1351,8 @@ window.egovExt = window.egovExt || {};
             } else {
               const muniId = ext.relatedReikiState.municipalityId;
               const searchUrl = muniId
-                ? `/?keyword=${encodeURIComponent(m.title)}&municipality_id=${muniId}`
-                : `/?keyword=${encodeURIComponent(m.title)}`;
+                ? `/?keyword=${encodeURIComponent(resolvedSearchTitle)}&municipality_id=${muniId}`
+                : `/?keyword=${encodeURIComponent(resolvedSearchTitle)}`;
               window.open(searchUrl, '_blank');
             }
           });

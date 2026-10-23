@@ -486,6 +486,68 @@ async function main() {
     assert(!isOpen(), 'Esc キーで閉じる');
   });
 
+  console.log('\n--- 6. 読替表・当該各号・章スコープ・省令略称正式名称の回帰テスト ---');
+
+  await runTest('「当該各号」が「次の各号」と同様に当該項の各号へ解決される', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　支給額は、次の各号に掲げる区分に応じ、それぞれ当該各号に定める額とする。'),
+      d1('hL20:::2:1-1', '(１)　通所系サービス　10万円'),
+      d1('hL20:::2:1-2', '(２)　入所系サービス　20万円')
+    ].join(''));
+    const spans = Array.from(q.doc.querySelectorAll('.egov-ext-local-ref'));
+    const tsugi = spans.find(e => e.textContent === '次の各号');
+    const tougai = spans.find(e => e.textContent === '当該各号');
+    assert(tsugi, '「次の各号」が検出される');
+    assert(tougai, '「当該各号」が検出される');
+    assert.strictEqual(tougai.dataset.egovLocalLabel, '第１条各号');
+    assert.strictEqual(tougai.dataset.egovLocalTarget, tsugi.dataset.egovLocalTarget);
+  });
+
+  await runTest('「この章において」の定義は同じ章の条だけに効き、別の章には効かない', async () => {
+    const q = await setupPage([
+      d1('hL20:::1', '<b>第１章　総則</b>'),
+      d1('hL20:::1:1', '<b>第１条</b>　この章において「対象施設」とは、市立保育所をいう。'),
+      d1('hL20:::1:2', '<b>第２条</b>　対象施設の管理は、市長が行う。'),
+      d1('hL20:::2', '<b>第２章　雑則</b>'),
+      d1('hL20:::2:3', '<b>第３条</b>　対象施設の周辺環境を保全する。')
+    ].join(''));
+    const def = q.ext.definitionMap.get('対象施設');
+    assert(def && def.scope, '章スコープが設定される');
+    assert(def.scope.has('m/1') && def.scope.has('m/2'), '第1章の第1条・第2条が含まれる');
+    assert(!def.scope.has('m/3'), '第2章の第3条は含まれない');
+    const art2Word = q.doc.getElementById('h:hL20:::1:2').querySelector('.egov-definition-word[data-word="対象施設"]');
+    const art3Word = q.doc.getElementById('h:hL20:::2:3').querySelector('.egov-definition-word[data-word="対象施設"]');
+    assert(art2Word, '同じ章の第2条ではハイライトされる');
+    assert(!art3Word, '別の章の第3条ではハイライトされない');
+  });
+
+  await runTest('読替表（読み替えられる字句／次の表の…字句に読み替える）内の条番号や定義宣言が本則を汚染しない', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　この要綱は、住宅の管理について定める。'),
+      d1('hL20:::2:2', '<b>第２条</b>　前条の規定を準用する。この場合において、次の表の左欄に掲げる規定中同表の中欄に掲げる字句は、それぞれ同表の右欄に掲げる字句に読み替えるものとする。'),
+      '<table><tr><th>読み替えられる規定</th><th>読み替えられる字句</th><th>読み替える字句</th></tr>' +
+        '<tr><td>第１条</td><td>住宅</td><td>特定公共賃貸住宅（以下「特公賃」という。）</td></tr>' +
+        '<tr><td>第４条第１項</td><td>前条</td><td>第１条</td></tr></table>',
+      d1('hL20:::2:3', '<b>第３条</b>　前条の規定により特公賃を管理する。')
+    ].join(''));
+    // 読替表内の「特公賃」が全体定義として登録されないこと
+    assert(!q.ext.definitionMap.has('特公賃'), '読替表内の「以下「特公賃」という。」は全体定義にしない');
+    // 第3条の「前条」が読替表内の「第4条」に惑わされず第2条を指すこと
+    const art3Ref = q.doc.getElementById('h:hL20:::2:3').querySelector('.egov-ext-local-ref');
+    assert(art3Ref, '第3条の「前条」が検出される');
+    assert.strictEqual(art3Ref.dataset.egovLocalLabel, '第２条');
+  });
+
+  await runTest('定義語の正式名称抽出：省令基準略称（サービス省令）・並列後の法令名（法及び介護保険法施行規則）', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　介護保険法（平成９年法律第123号。以下「法」という。）及び介護保険法施行規則（平成11年厚生省令第36号。以下「省令」という。）並びに指定居宅サービス等の事業の人員、設備及び運営に関する基準（平成11年厚生省令第37号。以下「サービス省令」という。）に基づき定める。')
+    ].join(''));
+    const m = q.ext.definitionMap;
+    assert.strictEqual(m.get('法').formalName, '介護保険法');
+    assert.strictEqual(m.get('省令').formalName, '介護保険法施行規則');
+    assert.strictEqual(m.get('サービス省令').formalName, '指定居宅サービス等の事業の人員、設備及び運営に関する基準');
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

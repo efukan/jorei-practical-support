@@ -119,11 +119,16 @@ window.egovExt = window.egovExt || {};
     const trimmed = lawName.trim();
     if (!trimmed || EXCLUDED_LAW_NAMES.has(trimmed)) return true;
 
+    // 0. 「算定方法」「評価方法」等の一般語（「…法」で終わるが法令ではない語）を除外
+    if (/(?:方法|工法|寸法|作法|技法|用法|製法|手法)$/.test(trimmed)) {
+      return true;
+    }
+
     // 1. 公布番号（rawNum）による判定
     if (rawNum) {
       const numTrim = rawNum.trim();
-      // (a) 条例・規程・要綱・規約（国の法令公布番号ではない）
-      if (/(?:条例|規程|要綱|規約)第?[0-9０-９一二三四五六七八九十百千万]+号/.test(numTrim)) {
+      // (a) 条例・規程・要綱・規約・告示・訓令・通達（国の法令公布番号ではない）
+      if (/(?:条例|規程|要綱|規約|告示|訓令|通達)第?[0-9０-９一二三四五六七八九十百千万]+号/.test(numTrim)) {
         return true;
       }
       // (b) 自治体固有の行政機関・委員会規則（教育委員会、選挙管理委員会、監査委員、公安委員会規則、公営企業管理規程等）
@@ -137,10 +142,17 @@ window.egovExt = window.egovExt || {};
       }
     }
 
+    // 「…基準」で終わる名称は、国の省令・府令等の公布番号を伴う場合（「指定居宅サービス等の事業の人員、設備及び運営に関する基準（平成11年厚生省令第37号）」等）のみ国の法令として扱う
+    if (trimmed.endsWith('基準')) {
+      if (!rawNum || !/(?:省令|府令|政令|法律|規則)/.test(rawNum)) {
+        return true;
+      }
+    }
+
     // 2. 法令名（lawName）による判定
     // (a) 自治体名プレフィックスで始まり、末尾が地方例規種別であるもの
     // 都道府県名、市区町村名等（例: 帯広市...規則、東京都...規程、文京区...要綱等）
-    const PREF_MUNI_PREFIX_REGEX = /^(?:東京都|北海道|(?:京都|大阪)府|[一-龠ぁ-んァ-ヶa-zA-Z0-9ー]{2,10}(?:県|市|区|町|村|広域連合|組合))/;
+    const PREF_MUNI_PREFIX_REGEX = /^(?:東京都|北海道|(?:京都|大阪)府|[一-龠々ぁ-んァ-ヶa-zA-Z0-9ー]{2,10}(?:県|市|区|町|村|広域連合|組合))/;
     if (PREF_MUNI_PREFIX_REGEX.test(trimmed)) {
       if (/(?:条例|規則|規程|規約|要綱|要領|細則|館則|会則|園則|校則|庁則|学則|通則)$/.test(trimmed)) {
         return true;
@@ -172,18 +184,18 @@ window.egovExt = window.egovExt || {};
 
   /**
    * 初回登場時の公布法令番号およびインライン略称定義を検出する正規表現
-   * グループ1: 法令名（例: 個人情報の保護に関する法律、地方自治法、建築基準法施行令）
+   * グループ1: 法令名（例: 個人情報の保護に関する法律、地方自治法、建築基準法施行令、子ども・子育て支援法）
    * グループ2: 公布番号（例: 昭和22年法律第67号、平成15年法律第57号）
    * グループ3: 略称（例: 法、令、地公法）[任意]
    */
-  const LAW_SCAN_WITH_NUM_REGEX = /([一-龠ぁ-んァ-ヶa-zA-Z0-9ー]+(?<!同)(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|法|令))\s*[（\(]\s*((?:明治|大正|昭和|平成|令和)\s*(?:元|[0-9０-９一二三四五六七八九十百千万]+)\s*年\s*(?:[^\s0-9０-９第〇一二三四五六七八九十百千万（）\(\)]+?)\s*(?:第\s*)?[0-9０-９一二三四五六七八九十百千万]+\s*号)(?:[。、\s　]*?以下[^「]*?「([^」]+)」と(?:いう|総称する|総称し|いい|称する))?[^）\)]*?[\)）]/g;
+  const LAW_SCAN_WITH_NUM_REGEX = /([一-龠々ぁ-んァ-ヶa-zA-Z0-9０-９ー・、]+(?<!同)(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|基準|法|令))\s*[（\(]\s*((?:明治|大正|昭和|平成|令和)\s*(?:元|[0-9０-９一二三四五六七八九十百千万]+)\s*年\s*(?:[^\s0-9０-９第〇一二三四五六七八九十百千万（）\(\)]+?)\s*(?:第\s*)?[0-9０-９一二三四五六七八九十百千万]+\s*号)(?:[。、，\s　]*?以下[^「]*?「([^」]+)」と(?:いう|総称する|総称し|いい|称する))?[^）\)]*?[\)）]/g;
 
   /**
    * 公布番号なしのインライン略称定義を検出する正規表現（フォールバック）
    * グループ1: 法令名
    * グループ2: 略称
    */
-  const LAW_SCAN_ALIAS_ONLY_REGEX = /([一-龠ぁ-んァ-ヶa-zA-Z0-9ー]+(?<!同)(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|法|令))\s*[（\(][^）\)]*?以下[^「]*?「([^」]+)」と(?:いう|総称する|総称し|いい|称する)[^）\)]*?[\)）]/g;
+  const LAW_SCAN_ALIAS_ONLY_REGEX = /([一-龠々ぁ-んァ-ヶa-zA-Z0-9０-９ー・]+(?<!同)(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|法|令))\s*[（\(][^）\)]*?以下[^「]*?「([^」]+)」と(?:いう|総称する|総称し|いい|称する)[^）\)]*?[\)）]/g;
 
   /**
    * 法令名の前方に誤って巻き込まれた地の文（助詞や文脈語句）を削ぎ落とす関数
@@ -220,8 +232,23 @@ window.egovExt = window.egovExt || {};
    */
   function scanKnownLawsAndAliases(container) {
     if (!container) return;
-    const text = container.textContent || '';
+    // 隣接する表セル（<td>）や段落（<p>）のテキストが区切りなく連結されるのを防ぎ、かつ読替表のセルを除外して走査する
+    let text = '';
+    if (ext.collectLeafBlocks) {
+      const blocks = ext.collectLeafBlocks(container);
+      if (blocks && blocks.length > 0) {
+        text = blocks
+          .filter(b => !(ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(b)))
+          .map(b => b.textContent || '')
+          .join('\n');
+      }
+    }
+    if (!text) {
+      text = container.textContent || '';
+    }
     if (!text) return;
+
+    const seenAliasesInScan = new Set();
 
     // 1. 公布番号付きの初回登場スキャン
     LAW_SCAN_WITH_NUM_REGEX.lastIndex = 0;
@@ -250,14 +277,24 @@ window.egovExt = window.egovExt || {};
         });
       }
 
-      // 削ぎ落としが発生していた場合、元の生テキストもエイリアスとして登録
-      if (rawLawName !== cleanLawName && !ext.externalLawState.aliases.has(rawLawName)) {
-        ext.externalLawState.aliases.set(rawLawName, cleanLawName);
+      let effectiveAlias = alias;
+      if (!effectiveAlias) {
+        const afterParen = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
+        if (/^[\s　]*をい(?:う|い)/.test(afterParen)) {
+          const lineStart = text.lastIndexOf('\n', match.index) + 1;
+          const cleanPosInRaw = rawLawName.lastIndexOf(cleanLawName);
+          const beforeLawOnLine = text.slice(lineStart, match.index + (cleanPosInRaw >= 0 ? cleanPosInRaw : 0));
+          const colMatch = beforeLawOnLine.match(/^(?:[\s　]*(?:(?:第[0-9０-９一二三四五六七八九十百]+条(?:の[0-9０-９一二三四五六七八九十百]+)?|[0-9０-９]+|[一二三四五六七八九十百]+|[ア-ン])[\s　]+|[（(](?:[0-9０-９一二三四五六七八九十百]+|[ア-ン])[）)](?:の[0-9０-９一二三四五六七八九十百]+)?[\s　]*))*「?([一-龠々ぁ-んァ-ヶa-zA-Z0-9０-９ー・]{1,20})」?(?:[\s　]+|とは[、，\s　]*)$/);
+          if (colMatch && /(?:法律|政令|府令|省令|規則|規程|要綱|基準|法|令)$/.test(colMatch[1])) {
+            effectiveAlias = colMatch[1];
+          }
+        }
       }
 
-      if (alias) {
-        const cleanAlias = alias.trim();
-        if (cleanAlias && cleanAlias !== cleanLawName) {
+      if (effectiveAlias) {
+        const cleanAlias = effectiveAlias.trim();
+        if (cleanAlias && cleanAlias !== cleanLawName && !seenAliasesInScan.has(cleanAlias)) {
+          seenAliasesInScan.add(cleanAlias);
           ext.externalLawState.aliases.set(cleanAlias, cleanLawName);
         }
       }
@@ -269,11 +306,7 @@ window.egovExt = window.egovExt || {};
       let rawLawName = match[1];
       const alias = match[2];
 
-      const prefixMatch = rawLawName.match(/^(?:及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|旧|新|[とにはをがでのからより、\s　])+/);
-      if (prefixMatch) {
-        rawLawName = rawLawName.substring(prefixMatch[0].length);
-      }
-      const cleanLawName = rawLawName.trim();
+      const cleanLawName = cleanPrefixFromLawName(rawLawName).replace(/^.*?改正後の/, '').trim();
       if (!cleanLawName || isLocalReikiOrExcludedLaw(cleanLawName, null)) continue;
       // 改正前・廃止前の版の略称（「…による廃止前の農用地整備公団法（以下「旧公団法」という。）」）は覚えない
       if (/(?:改正|廃止)前の/.test(cleanLawName)) continue;
@@ -281,7 +314,8 @@ window.egovExt = window.egovExt || {};
       if (alias) {
         const cleanAlias = alias.trim();
         if (cleanAlias && cleanAlias !== cleanLawName) {
-          if (!ext.externalLawState.aliases.has(cleanAlias)) {
+          if (!ext.externalLawState.aliases.has(cleanAlias) && !seenAliasesInScan.has(cleanAlias)) {
+            seenAliasesInScan.add(cleanAlias);
             ext.externalLawState.aliases.set(cleanAlias, cleanLawName);
           }
         }
@@ -294,7 +328,7 @@ window.egovExt = window.egovExt || {};
    * @returns {{single: RegExp, global: RegExp}}
    */
   function getLawRefRegex() {
-    const baseLawPattern = `[一-龠ぁ-んァ-ヶa-zA-Z0-9ー]+(?<!同)${LAW_TYPE_SUFFIXES}`;
+    const baseLawPattern = `(?:(?!第[0-9０-９一二三四五六七八九十百千]+[条項号])[一-龠々ぁ-んァ-ヶa-zA-Z0-9０-９ー・])+(?<!同)${LAW_TYPE_SUFFIXES}`;
     const aliasKeys = Array.from(ext.externalLawState.aliases.keys());
     let lawPattern = baseLawPattern;
     if (aliasKeys.length > 0) {
@@ -997,7 +1031,7 @@ window.egovExt = window.egovExt || {};
         let rawLawWord = m[1];
         let prefixOffset = 0;
         const originalLawWord = m[1];
-        const prefixMatch = rawLawWord.match(/^(?:及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|旧|新|[とにはをがでのからより、\s　])+/);
+        const prefixMatch = rawLawWord.match(/^(?:及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|から|より|[とにはをがでの、，・\s　])+/);
         if (prefixMatch) {
           prefixOffset = prefixMatch[0].length;
           rawLawWord = rawLawWord.substring(prefixOffset);
@@ -1019,7 +1053,8 @@ window.egovExt = window.egovExt || {};
 
         // 登録された略称（法、令、規則、規程、省令等）の後方一致照合
         // 例: 「に掲げる場合に関する法」->「法」、「条例の規定による令」->「令」
-        if (!cleanWord && ext.externalLawState.aliases) {
+        // ※公布番号を伴う引用（「◯◯法施行規則（昭和…号）第1条」）は初出の正式名称なので略称への縮小を行わない
+        if (!cleanWord && !extractedLawNum && ext.externalLawState.aliases) {
           const sortedAliases = Array.from(ext.externalLawState.aliases.keys())
             .sort((a, b) => b.length - a.length);
           for (const alias of sortedAliases) {
@@ -1031,8 +1066,12 @@ window.egovExt = window.egovExt || {};
               }
               const prevChar = rawLawWord[cutIdx - 1];
               const prefixPart = rawLawWord.substring(0, cutIdx);
+              // 「個人情報の保護に関する法律」「基準等を定める省令」等が汎用略称（「法律」「省令」等）に縮小されるのを防ぐ
+              if (/^(?:法律|政令|省令|府令|規則|規程|要綱)$/.test(alias) && /(?:に関する|に関し|を定める|を改正する)$/.test(prefixPart)) {
+                continue;
+              }
               // 直前が漢字以外（ひらがな、助詞、記号）または前置修飾表現（「に関する」「に基づく」「に掲げる」「定める」等）で終わる場合
-              if (!/[\u4e00-\u9faf]/.test(prevChar) || /(?:に関する|に関し|に係る|について|に基づく|に基づき|による|により|によって|に掲げる|掲げる|に定める|定める|に規定する|規定する)$/.test(prefixPart)) {
+              if (!/[\u4e00-\u9faf々]/.test(prevChar) || /(?:に関する|に関し|に係る|について|に基づく|に基づき|による|により|によって|(?<!を)(?:に掲げる|掲げる|に定める|定める|に規定する|規定する))$/.test(prefixPart)) {
                 cleanWord = alias;
                 break;
               }

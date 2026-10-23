@@ -88,11 +88,18 @@ window.egovExt = window.egovExt || {};
     // 参照先が現在のページ内に見つからないものは、別ページへの遷移とみなしてプレビューしない
     if (!targetEl) return false;
 
-    // 自治体DBの誤リンク除外、他例規・国法令言及の除外
+    // 自治体DBの誤リンク除外、他例規・国法令言及の除外、読替表内リンクおよび自例規全体指し（「この規則」等・#l000000000）の除外
     if (a.dataset && a.dataset.egovBypass === 'true') return false;
     if (a.classList && a.classList.contains('egov-ext-bypassed-link')) return false;
     if (a.querySelector && a.querySelector('.egov-ext-related-reiki, .egov-ext-law-ref')) return false;
     if (a.closest && a.closest('.egov-ext-related-reiki, .egov-ext-law-ref')) return false;
+    if (ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(a)) return false;
+
+    const linkText = (a.textContent || '').trim();
+    if (/^(?:この|本)(?:条例|規則|規程|要綱|告示|訓令|細則)$/.test(linkText)) return false;
+    if (targetEl.id === 'l000000000' && !/第[0-9０-９一二三四五六七八九十百千]+[条項号]|^(?:附|付)[\s　]*則|^(?:別表|様式)/.test((targetEl.textContent || '').trim())) {
+      return false;
+    }
 
     // 左カラム（サイドバー、目次）内のリンクはプレビューしない
     if (ext.deepClosest(a, '.sidebar, #sidebar, .toc')) return false;

@@ -38,7 +38,8 @@ window.egovExt = window.egovExt || {};
     `前(?:${N}|各)項`,
     `(?:前|次|同)号`,
     `前(?:${N}|各)号`,
-    '次の各号'
+    '次の各号',
+    '当該各号'
   ].join('|'), 'g');
 
   /**
@@ -175,7 +176,7 @@ window.egovExt = window.egovExt || {};
     };
 
     const startArticle = (key, label, rows) => {
-      article = { realm, key, label, id: `${realm}/${key}`, caption: '', rows: [], paras: [], items: [], divs: realm === 'm' ? divStack.map(d => d.id) : [] };
+      article = { realm, key, label, id: `${realm}/${key}`, caption: '', rows: [], paras: [], items: [], divs: realm === 'm' ? divStack.map(d => ({ ...d })) : [] };
       para = { num: 1, rows: [], items: [], itemStyle: null };
       article.paras.push(para);
       item = null;
@@ -204,6 +205,13 @@ window.egovExt = window.egovExt || {};
     lines.forEach((line, i) => {
       const text = (line.textContent || '').replace(/^[\s　]+/, '').trim();
       if (!text) return;
+
+      // 表のセルは条の一部として持つだけで、条・見出し・章・項・号の区切りには使わない
+      // （読替表の「第1条」「第4条」のセルや、「1　…」で始まるセルが新しい条・項を始めないようにする）
+      if (line.closest('td, th')) {
+        if (!inAppendix && article) addRow(line, false);
+        return;
+      }
 
       if (SUPPL_HEAD_REGEX.test(text) && text.length <= 60 && !/。/.test(text) && index.firstArticleLine !== -1) {
         supplCount++;
@@ -256,13 +264,6 @@ window.egovExt = window.egovExt || {};
           addRow(line, true);
           return;
         }
-      }
-
-      // 表のセルは条の一部として持つだけで、見出し・項・号の区切りには使わない
-      // （「1　…」で始まるセルや、「（単位メートル）」のような見出しに似たセルがある）
-      if (line.closest('td, th')) {
-        if (article) addRow(line, false);
-        return;
       }
 
       // 条の見出し（「（目的）」）は次の条の行にする。第１条の見出しも拾うため、最初の条より前でも受ける
@@ -534,8 +535,8 @@ window.egovExt = window.egovExt || {};
       return build(items.map(it => unit(hereArt, herePara, it)), `${hereArt.label}${paraLabel(hereArt, herePara)}` + rangeLabel(keyLabel(items[0].key, '号'), keyLabel(items[items.length - 1].key, '号'), items.length));
     }
 
-    // 10. 次の各号（この項に続く号）
-    if (token === '次の各号') {
+    // 10. 次の各号・当該各号（この項に続く号）
+    if (token === '次の各号' || token === '当該各号') {
       if (!herePara || herePara.items.length === 0 || hereItem) return null;
       return build(herePara.items.map(it => unit(hereArt, herePara, it)), `${hereArt.label}${paraLabel(hereArt, herePara)}各号`);
     }
@@ -630,6 +631,8 @@ window.egovExt = window.egovExt || {};
     const index = ext.localRefState.index;
     if (!index || !block || !block.isConnected) return;
     if (block.closest('.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container')) return;
+    // 読替表のセル内の字句は他規定または置換字句の引用であり、この例規の参照ではない
+    if (ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(block)) return;
 
     const here = findLineInfo(index, block);
     // 目次・題名など、最初の条より前の行は対象外（目次の「（第１条―第４条）」を拾わない）
@@ -696,6 +699,17 @@ window.egovExt = window.egovExt || {};
       lastForeign = true;
     };
 
+    const bypassWrongDbAnchor = (seg, token) => {
+      if (!seg || !seg.anchor) return;
+      const href = seg.anchor.getAttribute('href') || '';
+      if (!href.startsWith('#')) return;
+      const anchorText = (seg.anchor.textContent || '').trim();
+      if (anchorText.startsWith(token) && ANCHOR_SUFFIX_REGEX.test(anchorText.slice(token.length))) {
+        seg.anchor.dataset.egovBypass = 'true';
+        seg.anchor.classList.add('egov-ext-bypassed-link');
+      }
+    };
+
     REF_REGEX.lastIndex = 0;
     let m;
     while ((m = REF_REGEX.exec(fullText)) !== null) {
@@ -732,10 +746,12 @@ window.egovExt = window.egovExt || {};
         foreign = true;
       }
       if (!foreign && isCompoundTail(fullText, token, end)) {
+        bypassWrongDbAnchor(seg, token);
         prev = null;
         continue;
       }
       if (foreign) {
+        bypassWrongDbAnchor(seg, token);
         noteForeign(end);
         continue;
       }

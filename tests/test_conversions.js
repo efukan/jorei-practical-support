@@ -1678,6 +1678,58 @@ async function main() {
     assert.strictEqual(ids.size, 47, '都道府県 municipality_id に重複がある');
   });
 
+  runTest('中黒・並列読点を含む法令・例規名、省令基準、及び「算定方法」「運営規程」等の除外・フルネーム保護', () => {
+    // 1. cleanPrefixFromLawName の境界検証
+    assert.strictEqual(
+      ext.cleanPrefixFromLawName('子ども・子育て支援法'),
+      '子ども・子育て支援法',
+      '「子育て」の「て」で誤分割しないこと'
+    );
+    assert.strictEqual(
+      ext.cleanPrefixFromLawName('介護老人保健施設の人員、施設及び設備並びに運営に関する基準'),
+      '介護老人保健施設の人員、施設及び設備並びに運営に関する基準',
+      '並列読点「、」や「並びに」の「に」で誤分割しないこと'
+    );
+    assert.strictEqual(
+      ext.cleanPrefixFromLawName('新型インフルエンザ等対策特別措置法'),
+      '新型インフルエンザ等対策特別措置法',
+      '先頭の「新」を誤除去しないこと'
+    );
+    assert.strictEqual(
+      ext.cleanPrefixFromLawName('ア　介護福祉施設サービス（介護保険法'),
+      '介護保険法',
+      '未閉じ括弧や全角空白の前の語句を切り落とすこと'
+    );
+
+    // 2. 国の法令・他例規のDOM検出と非法令語の除外検証
+    const container = document.createElement('div');
+    container.id = 'primaryInner2';
+    container.innerHTML = `
+      <div id="law1">子ども・子育て支援法（平成24年法律第65号。以下「法」という。）第27条第1項及び指定居宅サービス等の事業の人員、設備及び運営に関する基準（平成11年厚生省令第37号）第82条第1項の規定による算定方法第1条</div>
+      <div id="reiki1">この規則は、久留米市指定居宅サービス等の事業の人員、設備及び運営等の基準に関する条例（平成24年久留米市条例第39号。以下「条例」という。）の施行に関し、多摩市子どものための教育・保育給付の認定に関する規則第6条及び久留米市手数料条例第3条並びに第32条に規定する運営規程について定める。</div>
+    `;
+    document.body.appendChild(container);
+
+    ext.enableExternalLawPreview(container);
+    ext.enableRelatedReikiPreview(container);
+
+    const extRefs = Array.from(container.querySelectorAll('#law1 .egov-ext-law-ref'));
+    assert.strictEqual(extRefs.length, 2, '子ども・子育て支援法と省令基準の2件が検出され、「算定方法第1条」は除外されること');
+    assert.strictEqual(extRefs[0].dataset.lawName, '子ども・子育て支援法');
+    assert.strictEqual(extRefs[1].dataset.lawName, '指定居宅サービス等の事業の人員、設備及び運営に関する基準');
+
+    const reikiRefs = Array.from(container.querySelectorAll('#reiki1 .egov-ext-related-reiki'));
+    const reikiTitles = reikiRefs.map(el => el.dataset.reikiTitle);
+    assert(reikiTitles.includes('久留米市指定居宅サービス等の事業の人員、設備及び運営等の基準に関する条例'), '読点を含む条例名が保持されること');
+    assert(reikiTitles.includes('多摩市子どものための教育・保育給付の認定に関する規則'), '中黒を含む規則名が保持されること');
+    assert(reikiTitles.includes('久留米市手数料条例'), '単体略称「条例」登録時でも「久留米市手数料条例」が「条例」に誤縮小されないこと');
+    assert(!reikiTitles.some(t => t.includes('運営規程')), '施設の内部規程である「運営規程」は除外されること');
+
+    ext.disableRelatedReikiPreview();
+    ext.disableExternalLawPreview();
+    container.remove();
+  });
+
   console.log(`\n======================================================`);
   console.log(`全変換ロジック単体テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

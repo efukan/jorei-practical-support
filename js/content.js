@@ -115,7 +115,7 @@ window.egovExt = window.egovExt || {};
       else ext.hidePopup(ext.tooltipEl);
       if (ext.definitionHoverIntent) ext.definitionHoverIntent.cancel();
       else ext.hidePopup(ext.definitionTooltipEl);
-      if (ext.externalLawHoverIntent) ext.externalLawHoverIntent.cancelShow();
+      if (ext.externalLawHoverIntent && ext.externalLawHoverIntent.cancel) ext.externalLawHoverIntent.cancel();
       else if (ext.hidePopup && ext.lawPreviewTooltipEl) ext.hidePopup(ext.lawPreviewTooltipEl);
       if (ext.relatedReikiHoverIntent) ext.relatedReikiHoverIntent.cancel();
       delete document.body.dataset.highlightControl;

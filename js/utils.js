@@ -143,7 +143,9 @@ window.egovExt = window.egovExt || {};
     half_to_full_leaf: null,
     conjunction: null,
     indent: null,
-    externalLaw: null
+    externalLaw: null,
+    relatedReiki: null,
+    localRef: null
   };
 
   /**
@@ -1446,6 +1448,45 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
+   * 要素が「読替表」（「読み替えられる字句」「読み替える字句」等をヘッダに持つ表）の内部にあるか判定する。
+   * 読替表のセル内の条番号や「以下「…」という。」は他規定の引用・置換字句であり、本則の構造や全体定義ではない。
+   * @param {Node| null} el
+   * @returns {boolean}
+   */
+  ext.isInReadingReplacementTable = function(el) {
+    const elm = el && el.nodeType === 1 ? el : (el && el.parentElement ? el.parentElement : null);
+    if (!elm || !elm.closest) return false;
+    const table = elm.closest('table');
+    if (!table) return false;
+    if (table.dataset && table.dataset.egovReadingTable !== undefined) {
+      return table.dataset.egovReadingTable === '1';
+    }
+    const rows = Array.from(table.querySelectorAll('tr')).slice(0, 3);
+    const headText = rows.map(r => (r.textContent || '').replace(/\s+/g, '')).join('|');
+    let isReading = /読み?替えられる字句|読み?替える字句|読替え?前の字句|読替え?後の字句/.test(headText);
+    if (!isReading) {
+      // 表ヘッダ行を持たず、直前の条項本文で「技術的読替えは、次の表のとおり」「次の表の左欄に掲げる…右欄に掲げる字句に読み替える」と導入される読替表も検出する
+      let cur = table;
+      for (let depth = 0; depth < 3 && cur && !cur.previousElementSibling; depth++) {
+        cur = cur.parentElement;
+      }
+      let prev = cur ? cur.previousElementSibling : null;
+      for (let step = 0; step < 3 && prev; step++, prev = prev.previousElementSibling) {
+        const prevText = (prev.textContent || '').replace(/\s+/g, '');
+        if (/技術的読替えは[、，]?次の表|次の表の[^。]*?(?:字句に)?読み替える/.test(prevText)) {
+          isReading = true;
+          break;
+        }
+        if (prevText.length > 0 && !/^(?:表|読替表)$/.test(prevText)) break;
+      }
+    }
+    if (table.dataset) {
+      table.dataset.egovReadingTable = isReading ? '1' : '0';
+    }
+    return isReading;
+  };
+
+  /**
    * 法令名・条例名の前方に誤って巻き込まれた地の文（助詞や文脈語句）を削ぎ落とす共通関数
    * @param {string} rawLawName 
    * @returns {string} クリーンアップ後の法令名・条例名
@@ -1454,38 +1495,77 @@ window.egovExt = window.egovExt || {};
     if (!rawLawName) return '';
     let name = rawLawName.replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]]+/g, '').trim();
 
+    // 0-A. 句点・括弧・鉤括弧・空白（全角スペース含む）が内部に残っている場合（「(4) 施設サービス計画　介護保険法」「介護福祉施設サービス（介護保険法」等）、最後の区切り以降を採る
+    const hardSplitParts = name.split(/[。．（）()「」『』〔〕【】［］\[\]\s\u3000]+/).filter(Boolean);
+    if (hardSplitParts.length > 1) {
+      name = hardSplitParts[hardSplitParts.length - 1].trim();
+    }
+
+    // 0-B. 読点（、・，）が含まれる場合、題名内部の並列（「人員、設備及び運営」「防止、…支援等に関する法律」）でなければ読点以前を切り落とす
+    const commaParts = name.split(/[、，]/);
+    if (commaParts.length > 1) {
+      let keepFrom = 0;
+      for (let i = 0; i < commaParts.length - 1; i++) {
+        const beforeComma = commaParts[i].trim();
+        const afterComma = commaParts.slice(i + 1).join('、').trim();
+        const isTitleInternalComma =
+          beforeComma.length > 0 &&
+          !/(?:法律|政令|省令|府令|条例|規則|規程|要綱|法|令|条|項|号|は|が|を|に|で|と|へ|から|より|により|に基づき|において|として|であって|し|して|ず|く|とき|場合|もの|こと|ほか|ただし|なお|また)$/.test(beforeComma) &&
+          /(?:及び|並びに|又は|若しくは|等|に関する|ための)/.test(afterComma);
+        if (!isTitleInternalComma) {
+          keepFrom = i + 1;
+        }
+      }
+      if (keepFrom > 0) {
+        name = commaParts.slice(keepFrom).join('、').trim();
+      }
+    }
+
     // 1. 先頭の一般的な接続詞・助詞・接頭辞・数字・空白・法令文脈指示語・前置動詞を除去
     // 複数字の助詞（「による」「から」「より」）は1語として外す。1字ずつの文字クラスで外すと
     // 「による改正前の地方税法」が「る改正前の地方税法」になり、名称の先頭に切れ端が残っていた。
     // 漢数字は年月日・条項号の番号のときだけ外す（「一般廃棄物…」の「一」、「百年記念館」の「百年」を外さない）。
-    // 「ただし，第1条中松山市体育施設条例第1条第1項の表…」のように、改正条文では
-    // 「第◯条中」が例規名の直前に置かれる。これを残すと例規名の範囲がずれるため削ぐ。
-    const prefixMatch = name.match(/^(?:第[0-9０-９一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十百千]+)*(?:第[0-9０-９一二三四五六七八九十百千]+項)?(?:第[0-9０-９一二三四五六七八九十百千]+号)?中?|及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|旧|新|前[項条段]の?|次[項条段]の?|同[項条段]の?|(?:全部|一部)?改正(?:した|された|に係る|の)?|(?:公布|施行|制定|廃止|定め)した|による|により|によって|における|に係る|に基づく|に基づき|について|において|からの|までの|から|より|(?:[0-9０-９]+|[十百千]*[一二三四五六七八九〇][一二三四五六七八九十百千〇]*)[年月日]|[一二三四五六七八九十百千]+(?=[条項号])|[0-9０-９とにはをがでの、\s　])+/);
+    // 「新」「旧」単体は「新型インフルエンザ…」「新潟県…」「旧軍港…」「新条例」等の先頭字を壊すため外さない。
+    const prefixMatch = name.match(/^(?:(?:法|法律|政令|省令|府令|条例|規則|規程|要綱)?(?:第[0-9０-９一二三四五六七八九十百千]+(?:条|項|号)(?:の[0-9０-９一二三四五六七八九十百千]+)*)+中?|(?:法|法律|政令|省令|府令|条例|規則|規程|要綱)(?:及び|並びに|又は|若しくは|、|，)|(?:読み替えて)?準用する|適用する|及び|並びに|又は|若しくは|同|他の|各|当該|関係|現行|改正[前後]|前[項条段]の?|次[項条段]の?|同[項条段]の?|(?:全部|一部)?改正(?:した|された|に係る|の)?|(?:公布|施行|制定|廃止|定め)した|による|により|によって|における|に係る|に基づく|に基づき|について|において|からの|までの|から|より|(?:[0-9０-９]+|[十百千]*[一二三四五六七八九〇][一二三四五六七八九十百千〇]*)[年月日]|[一二三四五六七八九十百千]+(?=[条項号])|[0-9０-９とにはをがでの、，\s　])+/);
     if (prefixMatch) {
       name = name.substring(prefixMatch[0].length).replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]]+/g, '').trim();
     }
 
     // 2. 内部に文脈語句や地の文の助詞が残っている場合（例: "開示請求に係る行政文書が地方自治法", "別表に掲げる附属機関設置条例", "前項の附属機関設置条例", "場合に関する法"）
-    // ※「〜に関する法律」「〜についての条例」等の内部表現を保護しつつ、文脈境界（「に係る」「についての」「において」等）で分割
-    const boundaryRegex = /(?:に係る|についての|について|において|であって|として|による|により|によって|に基づく|に基づき|に掲げる|掲げる|に規定する|規定する|に定める|定める|に関する|に関し|前[項条段]の|次[項条段]の|同[項条段]の|[がはをへからよりでにて]|に(?!関する|関し))+/g;
+    // ※「〜に関する法律」「〜についての条例」「子ども・子育て支援法」等の内部表現を保護しつつ、文脈境界で分割
+    const boundaryRegex = /(?:に係る|についての|について|において|であって|として|による|により|によって|に基づく|に基づき|(?<!を)(?:に掲げる|掲げる|に規定する|規定する|に定める|定める)|[一-龠々]{2}(?:された|した)|に関する|に関し|前[項条段]の|次[項条段]の|同[項条段]の|のうち|うちの|(?:読み替えて)?準用する|適用する|が|は|を|へ|から|より|で|にて|(?<!的|並び|特|共|とも|新た|適正|円滑|公平|公正|迅速|適切|確実|安全)に(?!関する|関し|対する|に対し|対し|伴う|伴い|係る|基づく|に基づき|ついて|おいて|おける|よる|より|よって))+/g;
     let m;
     let lastCutIdx = -1;
     while ((m = boundaryRegex.exec(name)) !== null) {
-      const cand = name.substring(m.index + m[0].length).replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]、，,]+/g, '').trim();
-      // 分割後の候補が「関する」「関し」「ついて」「の」等で始まっている場合は不当な分割なので除外
-      if (/^(?:関する|関し|ついて|関|の)/.test(cand)) {
+      const matchedBoundary = m[0];
+      const beforeBoundary = name.substring(0, m.index);
+      const cand = name.substring(m.index + matchedBoundary.length).replace(/^[○●◎・※＊\s\u3000\uff08\uff09\(\)〔〕【】［］\[\]、，,]+/g, '').trim();
+      // 分割後の候補が題名内部の修飾句・動詞句（「関する」「対する」「総合的に支援するための」「一部を改正する」「定める」「法律施行令」「基準等を定める条例」等）で始まっている場合は不当な分割なので除外
+      if (/^(?:関する|関し|対する|に対し|対し|伴う|伴い|ついて|関|の|による|により|おける|係る|基づく|(?:[^\s、。]{1,15}的に)?(?:支援|推進|促進|確保|防止|解消|保護|救済|整備|育成|振興|充実|円滑化|適正化)するための|(?:一部を|全部を)?(?:改正|廃止|制定|統一|推進|促進|防止|保護|確保|支援|救済|整備)する|定める|(?:法律|政令|府令|省令|規則|規程|要綱|基準|条例)(?:施行|等|を))/.test(cand)) {
         continue;
       }
       // 登録略称であれば単体サフィックス（「法」「令」等）でも許可
       const isRegisteredAlias = (customAliases && customAliases.has && customAliases.has(cand)) ||
                                 (ext.externalLawState && ext.externalLawState.aliases && ext.externalLawState.aliases.has(cand)) ||
                                 (ext.relatedReikiState && ext.relatedReikiState.aliases && ext.relatedReikiState.aliases.has(cand));
-      if (!isRegisteredAlias && /^(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|法|令|条例)$/.test(cand)) {
+      // 「に係る」の前に並列（及び・並びに）・「における」がある場合、または先頭が自治体名・「指定」「特定」で文脈助詞を含まない場合は題名の内部表現なので分割しない
+      if (/に係る$/.test(matchedBoundary) && (
+        /(?:及び|並びに|における)/.test(beforeBoundary) ||
+        /^(?:東京都|北海道|(?:京都|大阪)府|[一-龠々ぁ-んァ-ヶー]{1,8}[都道府県市区町村]|指定|特定)[^、。がはをにでとからより]*$/.test(beforeBoundary)
+      )) {
+        continue;
+      }
+      // 「〇〇に関する条例」「〇〇を定める規則」等の末尾で、登録略称「条例」「規則」等に釣られて「に関する」等で分割しない（「法」「令」1文字略称を除く）
+      if (/^(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|基準|条例)$/.test(cand) &&
+          /(?:に関する|に関し|に係る|についての|について|を定める|定める)$/.test(matchedBoundary)) {
+        continue;
+      }
+      if (!isRegisteredAlias && /^(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|基準|法|令|条例)$/.test(cand)) {
         continue;
       }
       // 分割後の候補が法令・条例サフィックス（法、法律、条例、規則、規程等）で終わっているか確認
-      if (cand && (isRegisteredAlias || /(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|法|令|条例)$/.test(cand))) {
-        lastCutIdx = m.index + m[0].length;
+      if (cand && (isRegisteredAlias || /(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|基準|法|令|条例)$/.test(cand))) {
+        lastCutIdx = m.index + matchedBoundary.length;
       }
     }
     if (lastCutIdx >= 0) {

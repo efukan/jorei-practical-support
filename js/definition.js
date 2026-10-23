@@ -280,22 +280,29 @@ window.egovExt = window.egovExt || {};
     if (stack.length === 0) return '';
     const before = text.slice(0, stack[stack.length - 1]).replace(/[\s　]+$/, '');
 
-    // 1. 学習済みの法令・例規の名称
+    // 1. 学習済みの法令・例規の名称、または括弧直前の法令・例規題名
     const known = [];
     const lawState = ext.externalLawState || {};
     const reikiState = ext.relatedReikiState || {};
     if (lawState.aliases && lawState.aliases.get(word)) known.push(lawState.aliases.get(word));
     if (lawState.knownLaws) lawState.knownLaws.forEach((v, k) => known.push(k));
     if (reikiState.aliases && reikiState.aliases.get(word)) known.push(reikiState.aliases.get(word));
-    const cleanTail = new RegExp(`(?:[${NAME_CHARS}]+(?:の|に関する|のための))*[${NAME_CHARS}]+$`);
+    if (reikiState.thisReikiTitle) {
+      const selfClean = reikiState.thisReikiTitle.replace(/^[○●◎・※＊\s\u3000]+/, '').trim();
+      if (/施行(?:規則|規程|細則|要綱)$/.test(selfClean)) {
+        known.push(selfClean.replace(/施行(?:規則|規程|細則|要綱)$/, ''));
+      }
+    }
+    if (/(?:法律|政令|府令|省令|規則|規程|憲法|条約|協定|要綱|法|令|条例)$/.test(before) && ext.cleanPrefixFromLawName) {
+      known.push(ext.cleanPrefixFromLawName(before));
+    }
     // 名称の直前が助詞以外のひらがな（「…総合的な提供の推進に関する法律」の「な」）なら、名称はもっと前から始まっている
-    const cutInside = (head) => /[ぁ-ん]$/.test(head) && !/[をにがはでとへもや]$/.test(head);
+    const cutInside = (head) => /[ぁ-ん]$/.test(head) && !/(?:による|により|によって|に基づく|に基づき|において|に掲げる|掲げる|に規定する|規定する|に定める|定める|のうち|準用する|適用する|及び|並びに|又は|若しくは|から|まで|より|[をにがはでとへもや])$/.test(head);
     let best = '';
     known.forEach(name => {
-      // 学習した名称の頭に地の文が付いていることがある（「有するもの及び土地改良法施行規則」）ので、名称の形の末尾だけを使う
-      const m = (name || '').match(cleanTail);
-      const cand = m ? m[0] : '';
-      if (cand.length < 3 || cand === word || !before.endsWith(cand) || !/(?:法律|法|令|規則|規程|条例)$/.test(cand)) return;
+      const cand = ext.cleanPrefixFromLawName ? ext.cleanPrefixFromLawName(name) : (name || '').trim();
+      if (cand.length < 3 || cand === word || GENERIC_FORMAL_NAMES.has(cand) || /^(?:この|その|当該|同|前|次|他の|各)/.test(cand)) return;
+      if (!before.endsWith(cand) || !/(?:法律|法|令|規則|規程|条例|要綱|基準)$/.test(cand)) return;
       if (cutInside(before.slice(0, before.length - cand.length)) || !isAbbreviationOf(word, cand)) return;
       if (cand.length > best.length) best = cand;
     });
@@ -307,7 +314,8 @@ window.egovExt = window.egovExt || {};
     const name = m[1];
     const head = before.slice(0, before.length - name.length);
     if (GENERIC_FORMAL_NAMES.has(name) || /[0-9０-９]/.test(name)) return '';
-    if (/(?:及び|又は|並びに|若しくは|その他|[、，・等の])$/.test(head) || cutInside(head)) return '';
+    if (/(?:その他|[・等の])$/.test(head) || cutInside(head)) return '';
+    if (/(?:及び|又は|並びに|若しくは|[、，])$/.test(head) && /等$/.test(word)) return '';
     return isAbbreviationOf(word, name) ? name : '';
   }
 
@@ -317,12 +325,22 @@ window.egovExt = window.egovExt || {};
    * これに当たらない括弧の前の語は、定義語の正式名称ではなく別の語（「宿泊室（以下「個室」という。）」）。
    */
   function isAbbreviationOf(word, name) {
-    if (/^(?:法|令|法律|政令|省令|府令|規則|規程|条例)$/.test(word)) return /(?:法律|法|令|規則|規程|条例)$/.test(name);
+    if (/^(?:法|令|法律|政令|省令|府令|規則|規程|条例|要綱|国要綱|国基準|国指針)$/.test(word)) return /(?:法律|法|令|規則|規程|条例|要綱|基準|指針)$/.test(name);
     if (name.length <= word.length) return false;
-    let k = 0;
-    for (const c of name) {
-      if (c === word[k]) k++;
-      if (k === word.length) return true;
+    const isSubseq = (sub, full) => {
+      let k = 0;
+      for (const c of full) {
+        if (c === sub[k]) k++;
+        if (k === sub.length) return true;
+      }
+      return false;
+    };
+    if (isSubseq(word, name)) return true;
+    // 「サービス省令」←「指定居宅サービス等の事業の人員、設備及び運営に関する基準（平成11年厚生省令第37号）」のように
+    // 略称の末尾が法令種別（「省令」「法」「条例」等）で、その前の語幹（2文字以上）が正式名称の部分列である場合も略称と認める
+    const stemMatch = word.match(/^(.{2,})(?:省令|府令|政令|法律|法|条例|規則|規程|要綱)$/);
+    if (stemMatch && /(?:法律|法|令|規則|規程|条例|要綱|基準)$/.test(name)) {
+      return isSubseq(stemMatch[1], name);
     }
     return false;
   }
@@ -401,10 +419,13 @@ window.egovExt = window.egovExt || {};
     const terms = parts.length > 1 && parts.every(t => isDefinitionTerm(t, false)) ? parts : [term];
     terms.forEach(t => {
       if (!isDefinitionTerm(t, false)) return;
+      const aliasFormal = (ext.externalLawState && ext.externalLawState.aliases && ext.externalLawState.aliases.get(t)) ||
+                          (ext.relatedReikiState && ext.relatedReikiState.aliases && ext.relatedReikiState.aliases.get(t)) || '';
       addDefinition(t, {
         source: sourceLabelFor(contextEl, info),
         element: contextEl,
         pattern: 3,
+        formalName: aliasFormal,
         scope
       });
     });
@@ -650,6 +671,8 @@ window.egovExt = window.egovExt || {};
         if (!targetContainer && ext.ensureStructureIndex) ext.ensureStructureIndex(container);
       }
       if (isSupplProvisionReached) return;
+      // 読替表のセル内の字句（「以下「条例」という。」「以下「運営規程」という。」等）は読替後の置換字句であり、本則の定義宣言ではない
+      if (ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(el)) return;
 
       const text = el.textContent;
       if (!text) return;
@@ -659,12 +682,12 @@ window.egovExt = window.egovExt || {};
 
       // 本則の開始（第〇条）を検知した後にのみ、附則による早期打ち切りを有効にする
       // ※見出しカッコ（例: (手数料の徴収)第一条 ）が前置されている場合にも対応
-      if (!isBodyStarted && /^(?:[\(（].+?[\)）])?\s*第[0-9０-９一二三四五六七八九十百千万]+条/.test(trimmedText)) {
+      if (!isBodyStarted && !(el.closest && el.closest('td, th')) && /^(?:[\(（].+?[\)）])?\s*第[0-9０-９一二三四五六七八九十百千万]+条/.test(trimmedText)) {
         isBodyStarted = true;
       }
 
       // 「附則」または「付則」の開始要素に遭遇した場合、本則の終了とみなし、それ以降の定義語抽出を打ち切る
-      if (isBodyStarted && /^(?:附|付)[　\s]*則/.test(trimmedText)) {
+      if (isBodyStarted && !(el.closest && el.closest('td, th')) && /^(?:附|付)[　\s]*則/.test(trimmedText)) {
         isSupplProvisionReached = true;
         return;
       }
