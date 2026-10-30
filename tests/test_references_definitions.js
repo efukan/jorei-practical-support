@@ -548,6 +548,28 @@ async function main() {
     assert.strictEqual(m.get('サービス省令').formalName, '指定居宅サービス等の事業の人員、設備及び運営に関する基準');
   });
 
+  await runTest('cleanPrefixFromLawName が実在例規題名（三条市・かすみがうら市・条例、規則及び規程・小、中学校・括弧注記付き等）を破壊しない', async () => {
+    const q = await setupPage(d1('hL20:::2:1', '<b>第１条</b>　本文。'));
+    const realTitles = [
+      '三条市介護保険条例',
+      'かすみがうら市営土地改良事業の経費の賦課徴収に関する条例',
+      '宇土市条例、規則及び規程の公布等に関する条例',
+      '秋田市立小、中学校管理規則施行規程',
+      '知名町給水条例施行規程(平成10年3月26日規程第1号)',
+      '企業職員に適用される地方公営企業法等の規定の読替えに関する規程',
+      '人事記録に関する規則の実施規程',
+      '京都府府立学校の教育職員の給与等の特別措置に関する条例施行規則',
+      '新庄市新庄都市計画下水道事業受益者負担に関する条例施行規程'
+    ];
+    for (const title of realTitles) {
+      assert.strictEqual(q.ext.cleanPrefixFromLawName(title), title, `実在例規題名が破損しない: ${title}`);
+    }
+    assert.strictEqual(
+      q.ext.cleanPrefixFromLawName('前項の規定により三条市介護保険条例'),
+      '三条市介護保険条例'
+    );
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

@@ -96,21 +96,20 @@ window.egovExt = window.egovExt || {};
   /**
    * 条例本文コンテナを事前走査し、初回登場時の他例規略称定義（「以下「条例」という」等）を学習する
    * @param {HTMLElement} container 
+   * @param {Array<HTMLElement>} [precollectedBlocks]
    */
-  function scanRelatedReikiAliases(container) {
+  function scanRelatedReikiAliases(container, precollectedBlocks = null) {
     if (!container) return;
     ext.relatedReikiState.selfAliases.clear();
     ext.relatedReikiState.oldAliases.clear();
     // 隣接する表セルや段落のテキスト結合を防ぎ、読替表のセル内の置換字句（「以下「条例」という。」等）を除外して走査する
     let text = '';
-    if (ext.collectLeafBlocks) {
-      const blocks = ext.collectLeafBlocks(container);
-      if (blocks && blocks.length > 0) {
-        text = blocks
-          .filter(b => !(ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(b)))
-          .map(b => b.textContent || '')
-          .join('\n');
-      }
+    const blocks = precollectedBlocks || (ext.collectLeafBlocks ? ext.collectLeafBlocks(container) : null);
+    if (blocks && blocks.length > 0) {
+      text = blocks
+        .filter(b => !(ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(b)))
+        .map(b => b.textContent || '')
+        .join('\n');
     }
     if (!text) {
       text = container.textContent || '';
@@ -232,6 +231,18 @@ window.egovExt = window.egovExt || {};
   }
 
 
+  const EXCL_MUNI_NO_SUFFIX_REGEX = new RegExp(`^(?:[^\\s]{2,10}(?:都|道|府|県|市|区|町|村))の${REIKI_SUFFIX_PATTERN}$`);
+  const EXCL_MUNI_BARE_SUFFIX_REGEX = new RegExp(`^(?:[^\\s]{2,10}(?:都|道|府|県|市|区|町|村))${REIKI_SUFFIX_PATTERN}$`);
+  const EXCL_PROMULGATION_NUM_REGEX = new RegExp(`${REIKI_SUFFIX_PATTERN}第[0-9０-９一二三四五六七八九十百千]+号$`);
+  const EXCL_VERB_SUFFIX_REGEX = new RegExp(`(?:有する|有しない|行う|定めた|掲げた|規定した|[一-龠々]{2}された|できる|いる|いない)${REIKI_SUFFIX_PATTERN}$`);
+  const EXCL_DELEGATE_SUFFIX_REGEX = new RegExp(`(?:に|で)(?:規定する|定める|掲げる)${REIKI_SUFFIX_PATTERN}$`);
+  const EXCL_CONJ_SUFFIX_REGEX = new RegExp(`(?:その他[の]?|及び|並びに|又は|若しくは)${REIKI_SUFFIX_PATTERN}$`);
+  const EXCL_PARTICLE_SUFFIX_REGEX = new RegExp(`(?:のうち|うちの|において|により|によって|として|であって|[てにではがをば])${REIKI_SUFFIX_PATTERN}$`);
+  const EXCL_DEMONSTRATIVE_SUFFIX_REGEX = new RegExp(`(?:この|その|当該)${REIKI_SUFFIX_PATTERN}`);
+  const GENERIC_LAW_REF = '(?:これ|それ|同法|同令|同条例|同規則|同規程|法律|政令|省令|府令|条例|規則|規程|法|令)';
+  const ADNOMINAL_PHRASE = '(?:に基づく|に基く|に基づき|に係る|による|により|によって|において|に掲げる|に規定する|に定める)';
+  const EXCL_GENERIC_ADNOMINAL_REGEX = new RegExp(`^${GENERIC_LAW_REF}${ADNOMINAL_PHRASE}${REIKI_SUFFIX_PATTERN}$`);
+
   /**
    * 対象タイトルが除外すべきもの（自条例、国の法令、一般表現）かどうかを判定する
    * @param {string} rawTitle 
@@ -281,13 +292,13 @@ window.egovExt = window.egovExt || {};
     if (/[〔〕【】［］\[\]]/.test(trimmed)) return true;
 
     // 4. 自治体名＋の＋例規サフィックス の一般的言及の除外（例: 「渋谷区の条例」「兵庫県の規則」）
-    if (new RegExp(`^(?:[^\\s]{2,10}(?:都|道|府|県|市|区|町|村))の${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    if (EXCL_MUNI_NO_SUFFIX_REGEX.test(trimmed)) return true;
 
     // 5. 自治体名＋例規サフィックス（単体）の総称言及の除外（例: 「渋谷区条例」「兵庫県規則」）
-    if (new RegExp(`^(?:[^\\s]{2,10}(?:都|道|府|県|市|区|町|村))${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    if (EXCL_MUNI_BARE_SUFFIX_REGEX.test(trimmed)) return true;
 
     // 6. 公布番号パターンの除外（例: 「条例第41号」「規則第10号」）
-    if (new RegExp(`${REIKI_SUFFIX_PATTERN}第[0-9０-９一二三四五六七八九十百千]+号$`).test(trimmed)) return true;
+    if (EXCL_PROMULGATION_NUM_REGEX.test(trimmed)) return true;
 
     // 7. 自条例自身との一致（完全一致、あるいは自治体冠名の有無での一致）
     const selfTitle = ext.relatedReikiState.thisReikiTitle;
@@ -308,7 +319,7 @@ window.egovExt = window.egovExt || {};
     if (/(?:改正|廃止)[前後]の/.test(trimmed)) return true;
 
     // 9. 動詞連体形（〜有する、〜有しない、〜行う、〜いる、〜された等）＋例規サフィックス（※「〜に関する条例」は保護）
-    if (new RegExp(`(?:有する|有しない|行う|定めた|掲げた|規定した|[一-龠々]{2}された|できる|いる|いない)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    if (EXCL_VERB_SUFFIX_REGEX.test(trimmed)) return true;
 
     // 9-b. 地の文の切れ端（動詞の活用語尾・連体修飾）で始まるもの
     //      例:「…できる規則」→「きる規則」、「第５項に規定する条例」→「規定する条例」、
@@ -318,16 +329,16 @@ window.egovExt = window.egovExt || {};
 
     // 9-c.「…に規定する条例」「…で定める規則」のような、他の法令が委任する例規の総称
     //      （「◯◯の基準を定める条例」の「を定める」は例規名の定型なので含めない）
-    if (new RegExp(`(?:に|で)(?:規定する|定める|掲げる)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    if (EXCL_DELEGATE_SUFFIX_REGEX.test(trimmed)) return true;
 
     // 10. 「その他の規程」「その他の条例」「及び規則」等の並立語句
-    if (new RegExp(`(?:その他[の]?|及び|並びに|又は|若しくは)${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    if (EXCL_CONJ_SUFFIX_REGEX.test(trimmed)) return true;
 
     // 11. 直前が文の切れ端の助詞（「て」「で」「に」「を」「は」「が」「ば」「のうち」等＋例規サフィックス）
     //     例:「地方公共団体が設置する公共掲示板に規則で定めるところにより…」の
     //     「設置する公共掲示板に規則」や「事項のうち規則」を例規名として拾わないための地の文ガード。
     //     ※「も」は実在する例規名（「◯◯市子ども条例」等）の末尾に現れるため加えてはならない。
-    if (new RegExp(`(?:のうち|うちの|において|により|によって|として|であって|[てにではがをば])${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    if (EXCL_PARTICLE_SUFFIX_REGEX.test(trimmed)) return true;
     if (/^(?:それぞれの|それぞれの設置)/.test(trimmed)) return true;
 
     // 12. 指示代名詞（「この条例」「その規則」「当該条例」）を含む地の文
@@ -336,7 +347,7 @@ window.egovExt = window.egovExt || {};
     //     「この条例又はこの条例に基づく規則の規定により」→「この条例に基づく規則」）。
     //     実在の例規名が「この条例」「その規則」等を含むことはないため、部分一致で除外する。
     //     ※「その他の条例」は「その」と「条例」が隣接しないため巻き添えにならない。
-    if (new RegExp(`(?:この|その|当該)${REIKI_SUFFIX_PATTERN}`).test(trimmed)) return true;
+    if (EXCL_DEMONSTRATIVE_SUFFIX_REGEX.test(trimmed)) return true;
 
     // 13. 総称語＋連体修飾句＋裸の例規サフィックスだけで構成される一般的言及
     //     例:「法に基づく条例又はこれに基づく処分に違反して」の「法に基づく条例」。
@@ -348,9 +359,7 @@ window.egovExt = window.egovExt || {};
     //       連体修飾句＋サフィックスという形だけで除外してはならない。
     //     ※「〜に関する条例」「〜についての条例」は実在する例規名の定型であるため
     //       連体修飾句の一覧に加えてはならない。
-    const GENERIC_LAW_REF = '(?:これ|それ|同法|同令|同条例|同規則|同規程|法律|政令|省令|府令|条例|規則|規程|法|令)';
-    const ADNOMINAL_PHRASE = '(?:に基づく|に基く|に基づき|に係る|による|により|によって|において|に掲げる|に規定する|に定める)';
-    if (new RegExp(`^${GENERIC_LAW_REF}${ADNOMINAL_PHRASE}${REIKI_SUFFIX_PATTERN}$`).test(trimmed)) return true;
+    if (EXCL_GENERIC_ADNOMINAL_REGEX.test(trimmed)) return true;
 
     // 14. 国の法令（法律第◯号、政令第◯号、またはKNOWN_LAWS等）
     if (rawNum && /(?:法律|政令|府令|省令|閣令)第/.test(rawNum)) return true;
@@ -365,6 +374,9 @@ window.egovExt = window.egovExt || {};
     return false;
   }
 
+  let cachedRelatedReikiRegex = null;
+  let cachedRelatedReikiKey = null;
+
   /**
    * 同一自治体の別例規を検出する正規表現
    * グループ1: 例規名（例: 附属機関設置条例、公文書等の管理に関する条例、文京区立図書館館則）
@@ -378,14 +390,19 @@ window.egovExt = window.egovExt || {};
    * グループ9: 号枝番 [任意]
    */
   function getRelatedReikiRegex() {
-    // 読点・句点は原則として例規名の途中では拾わないが、「人員、設備及び運営」「勤務時間、休日及び休暇」のような
-    // 題名内部の並列（「、◯◯及び」「、◯◯並びに」）と中黒（「教育・保育」）は例規名の一部として許容する。
-    // また、条番号（「第◯条」等）をまたいで後続の「規則」「条例」へ貪欲連結しないよう負の先読みを入れる。
-    const tokenCore = `(?:(?!第[0-9０-９一二三四五六七八九十百千]+[条項号])[^\\s\\u3000、。，．（）()「」『』〔〕【】［］\\[\\]○●◎:：])`;
-    const baseReikiPattern = `(?:${tokenCore}+(?:[、，][一-龠々ぁ-んァ-ヶー・]{1,15}(?:及び|並びに)))?${tokenCore}{2,50}${REIKI_SUFFIX_PATTERN}`;
     const aliasKeys = (ext.relatedReikiState && ext.relatedReikiState.aliases)
       ? Array.from(ext.relatedReikiState.aliases.keys())
       : [];
+    const cacheKey = aliasKeys.join('\u0000');
+    if (cachedRelatedReikiRegex && cachedRelatedReikiKey === cacheKey) {
+      return cachedRelatedReikiRegex;
+    }
+
+    // 読点・句点は原則として例規名の途中では拾わないが、「人員、設備及び運営」「勤務時間、休日及び休暇」のような
+    // 題名内部の並列（「、◯◯及び」「、◯◯並びに」）と中黒（「教育・保育」）は例規名の一部として許容する。
+    // また、条番号（「第◯条」等）をまたいで後続の「規則」「条例」へ貪欲連結しないよう、「第」の直後のみ負の先読みを行う。
+    const tokenCore = `(?:[^\\s\\u3000、。，．（）()「」『』〔〕【】［］\\[\\]○●◎:：第]|第(?![0-9０-９一二三四五六七八九十百千]+[条項号]))`;
+    const baseReikiPattern = `${tokenCore}{2,50}(?:[、，][一-龠々ぁ-んァ-ヶー・]{1,15}(?:及び|並びに)${tokenCore}{2,50})?${REIKI_SUFFIX_PATTERN}`;
 
     let namePattern = baseReikiPattern;
     if (aliasKeys.length > 0) {
@@ -403,7 +420,9 @@ window.egovExt = window.egovExt || {};
     const clausePart = `(?:(?:[\\s　]|の)*(${artSub}${paraSub}${itemSub}))?`;
 
     const regexStr = `(${namePattern})${numPart}${clausePart}`;
-    return new RegExp(regexStr, 'g');
+    cachedRelatedReikiKey = cacheKey;
+    cachedRelatedReikiRegex = new RegExp(regexStr, 'g');
+    return cachedRelatedReikiRegex;
   }
 
   /**
@@ -1386,10 +1405,10 @@ window.egovExt = window.egovExt || {};
     const targetContainer = container || (ext.getLawBody ? ext.getLawBody() : document.querySelector('#primaryInner2, #primary, .reiki-detail #content'));
     if (!targetContainer) return;
 
-    // 本文内のインライン略称定義（「以下「〇〇条例」という。」）を学習
-    scanRelatedReikiAliases(targetContainer);
-
     const leafBlocks = ext.collectLeafBlocks ? ext.collectLeafBlocks(targetContainer) : Array.from(targetContainer.querySelectorAll('div, p, li'));
+
+    // 本文内のインライン略称定義（「以下「〇〇条例」という。」）を学習
+    scanRelatedReikiAliases(targetContainer, leafBlocks);
 
     ext.runTaskInChunks('relatedReiki', leafBlocks, (block) => {
       processBlockForRelatedReiki(block);

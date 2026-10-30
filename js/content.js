@@ -52,6 +52,7 @@ window.egovExt = window.egovExt || {};
    */
   let lastAppliedBody = null;
   let lastAppliedFirstLine = null;
+  let handleRunId = 0;
 
   /** 本文コンテナの最初の行（条例DBの行の器）。 */
   function firstLawLine(container) {
@@ -279,6 +280,8 @@ window.egovExt = window.egovExt || {};
   async function handleDynamicContent(forceReset = false) {
     if (!ext.settings.global) return;
 
+    const currentRunId = ++handleRunId;
+
     // 進行中のすべての非同期チャンク処理タスクをキャンセル
     ext.cancelAllTasks();
 
@@ -331,6 +334,11 @@ window.egovExt = window.egovExt || {};
       }
       return;
     }
+
+    // 非同期チャンク処理中に MutationObserver が再接続された際、自身のDOM変更で再発火して
+    // 実行中のタスク群をキャンセルしてしまわないよう、タスク開始前に適用対象を記録する
+    lastAppliedBody = container;
+    lastAppliedFirstLine = firstLawLine(container);
 
     // 条・項・号の構造索引（例規内参照・定義語の範囲で使う）。横書き変換で号の「一」が「(1)」に
     // 変わる前に読む必要があるので、最初に作る
@@ -414,8 +422,8 @@ window.egovExt = window.egovExt || {};
         if (shouldExtract) {
           await ext.extractDefinitionsAsync();
           
-          if (ext.activeTasks['definitionExtract'] && ext.activeTasks['definitionExtract'].cancelled) {
-            if (ext.globalDOMObserver) {
+          if (currentRunId !== handleRunId || (ext.activeTasks['definitionExtract'] && ext.activeTasks['definitionExtract'].cancelled)) {
+            if (currentRunId === handleRunId && ext.globalDOMObserver) {
               ext.reconnectDOMObserver();
             }
             return;

@@ -78,6 +78,8 @@ window.egovExt = window.egovExt || {};
    * グループ8: 号枝番
    */
   const SAME_LAW_PATTERN_STR = `(同法|同令|同規則|同府令|同省令)(?:\\s*|　*)${CLAUSE_SUB_PATTERN}`;
+  const SAME_LAW_REGEX = new RegExp(SAME_LAW_PATTERN_STR);
+  const SAME_LAW_GLOBAL_REGEX = new RegExp(SAME_LAW_PATTERN_STR, 'g');
 
   /**
    * 同条の文脈参照正規表現パターン
@@ -88,12 +90,15 @@ window.egovExt = window.egovExt || {};
    * グループ5: 号枝番
    */
   const SAME_ARTICLE_PATTERN_STR = `(同条(?:の([0-9０-９一二三四五六七八九十百千万]+))?)${PARA_SUB_PATTERN}${ITEM_SUB_PATTERN}`;
+  const SAME_ART_REGEX = new RegExp(SAME_ARTICLE_PATTERN_STR);
+  const SAME_ART_GLOBAL_REGEX = new RegExp(SAME_ARTICLE_PATTERN_STR, 'g');
 
   /**
    * 自条例の単独条文参照（文脈リセット用）
    * 例: "第6条第2項の規定により", "第10条に規定する"
    */
   const LOCAL_ARTICLE_PATTERN_STR = '(?<![一-龠ぁ-んァ-ヶa-zA-Z0-9ー])(第[0-9０-９一二三四五六七八九十百千万]+条(?:の[0-9０-９一二三四五六七八九十百千万]+)*)';
+  const LOCAL_ART_GLOBAL_REGEX = new RegExp(LOCAL_ARTICLE_PATTERN_STR, 'g');
 
   /**
    * 除外すべき単語（自己言及や法令名でない一般的な用語）
@@ -229,19 +234,18 @@ window.egovExt = window.egovExt || {};
   /**
    * 条例本文コンテナを事前走査し、初回登場法令の公布番号と略称定義（「以下「法」という。」等）を学習する
    * @param {HTMLElement} container 
+   * @param {Array<HTMLElement>} [precollectedBlocks]
    */
-  function scanKnownLawsAndAliases(container) {
+  function scanKnownLawsAndAliases(container, precollectedBlocks = null) {
     if (!container) return;
     // 隣接する表セル（<td>）や段落（<p>）のテキストが区切りなく連結されるのを防ぎ、かつ読替表のセルを除外して走査する
     let text = '';
-    if (ext.collectLeafBlocks) {
-      const blocks = ext.collectLeafBlocks(container);
-      if (blocks && blocks.length > 0) {
-        text = blocks
-          .filter(b => !(ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(b)))
-          .map(b => b.textContent || '')
-          .join('\n');
-      }
+    const blocks = precollectedBlocks || (ext.collectLeafBlocks ? ext.collectLeafBlocks(container) : null);
+    if (blocks && blocks.length > 0) {
+      text = blocks
+        .filter(b => !(ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(b)))
+        .map(b => b.textContent || '')
+        .join('\n');
     }
     if (!text) {
       text = container.textContent || '';
@@ -323,13 +327,23 @@ window.egovExt = window.egovExt || {};
     }
   }
 
+  let cachedLawRefRegex = null;
+  let cachedLawRefKey = null;
+  let cachedLawDocRegex = undefined;
+  let cachedLawDocKey = null;
+
   /**
    * 法令引用を検出する正規表現（動的エイリアス考慮版、条・項・号対応）
    * @returns {{single: RegExp, global: RegExp}}
    */
   function getLawRefRegex() {
-    const baseLawPattern = `(?:(?!第[0-9０-９一二三四五六七八九十百千]+[条項号])[一-龠々ぁ-んァ-ヶa-zA-Z0-9０-９ー・])+(?<!同)${LAW_TYPE_SUFFIXES}`;
     const aliasKeys = Array.from(ext.externalLawState.aliases.keys());
+    const cacheKey = aliasKeys.join('\u0000');
+    if (cachedLawRefRegex && cachedLawRefKey === cacheKey) {
+      return cachedLawRefRegex;
+    }
+
+    const baseLawPattern = `(?:[\u4e00-\u7b2b\u7b2d-\u9faf々ぁ-んァ-ヶa-zA-Z0-9０-９ー・]|第(?![0-9０-９一二三四五六七八九十百千]+[条項号]))+(?<!同)${LAW_TYPE_SUFFIXES}`;
     let lawPattern = baseLawPattern;
     if (aliasKeys.length > 0) {
       const sortedAliases = aliasKeys
@@ -340,10 +354,12 @@ window.egovExt = window.egovExt || {};
 
     const bracketPattern = '(?:[（\\(](?:[^（）\\(\\)]|[（\\(][^（）\\(\\)]*?[）\\)])*?(?:明治|大正|昭和|平成|令和|以下|同法|政令|府令|省令|法律)[^（）\\(\\)]*?[）\\)])?';
     const regexStr = `(${lawPattern})${bracketPattern}(?:\\s*|　*)${CLAUSE_SUB_PATTERN}`;
-    return {
+    cachedLawRefKey = cacheKey;
+    cachedLawRefRegex = {
       single: new RegExp(regexStr),
       global: new RegExp(regexStr, 'g')
     };
+    return cachedLawRefRegex;
   }
 
   /**
@@ -353,7 +369,15 @@ window.egovExt = window.egovExt || {};
   function getLawDocLinkRegex() {
     const knownKeys = Array.from(ext.externalLawState.knownLaws.keys())
       .filter(k => k && k.length >= 2 && !EXCLUDED_LAW_NAMES.has(k));
-    if (knownKeys.length === 0) return null;
+    const cacheKey = knownKeys.join('\u0000');
+    if (cachedLawDocRegex !== undefined && cachedLawDocKey === cacheKey) {
+      return cachedLawDocRegex;
+    }
+    cachedLawDocKey = cacheKey;
+    if (knownKeys.length === 0) {
+      cachedLawDocRegex = null;
+      return null;
+    }
 
     const sortedKeys = knownKeys
       .sort((a, b) => b.length - a.length)
@@ -361,10 +385,11 @@ window.egovExt = window.egovExt || {};
 
     // 直前が「同」でなく、直後に全角半角の条・項番号が直接くっついていないパターン
     const patternStr = `(?<!同)(?:${sortedKeys.join('|')})`;
-    return {
+    cachedLawDocRegex = {
       single: new RegExp(patternStr),
       global: new RegExp(patternStr, 'g')
     };
+    return cachedLawDocRegex;
   }
 
   /**
@@ -1000,11 +1025,11 @@ window.egovExt = window.egovExt || {};
     }
 
     const { single: lawRefRegex, global: lawRefGlobalRegex } = getLawRefRegex();
-    const sameLawRegex = new RegExp(SAME_LAW_PATTERN_STR);
-    const sameLawGlobalRegex = new RegExp(SAME_LAW_PATTERN_STR, 'g');
-    const sameArtRegex = new RegExp(SAME_ARTICLE_PATTERN_STR);
-    const sameArtGlobalRegex = new RegExp(SAME_ARTICLE_PATTERN_STR, 'g');
-    const localArtGlobalRegex = new RegExp(LOCAL_ARTICLE_PATTERN_STR, 'g');
+    const sameLawRegex = SAME_LAW_REGEX;
+    const sameLawGlobalRegex = SAME_LAW_GLOBAL_REGEX;
+    const sameArtRegex = SAME_ART_REGEX;
+    const sameArtGlobalRegex = SAME_ART_GLOBAL_REGEX;
+    const localArtGlobalRegex = LOCAL_ART_GLOBAL_REGEX;
     const lawDocLinkRegexes = getLawDocLinkRegex();
 
     for (const textNode of textNodes) {
@@ -1012,9 +1037,18 @@ window.egovExt = window.egovExt || {};
       if (!text) continue;
 
       // いずれのパターンにも引っかからない場合は高速スキップ
+      // ※条番号付き引用（lawRef / sameLaw / sameArt / localArt）は必ず「条」を含むため、includes('条') で先に足切りする
+      const hasArtChar = text.includes('条');
       const hasLawDocMatch = lawDocLinkRegexes ? lawDocLinkRegexes.single.test(text) : false;
-      if (!lawRefRegex.test(text) && !sameLawRegex.test(text) && !sameArtRegex.test(text) && !hasLawDocMatch) {
+      if (!hasArtChar && !hasLawDocMatch) {
+        continue;
+      }
+      const hasLawRefMatch = hasArtChar && lawRefRegex.test(text);
+      const hasSameLawMatch = hasArtChar && text.includes('同') && sameLawRegex.test(text);
+      const hasSameArtMatch = hasArtChar && text.includes('同条') && sameArtRegex.test(text);
+      if (!hasLawDocMatch && !hasLawRefMatch && !hasSameLawMatch && !hasSameArtMatch) {
         // 自条例の条文参照（第◯条）が含まれている場合、国の法令文脈をリセット
+        localArtGlobalRegex.lastIndex = 0;
         if (localArtGlobalRegex.test(text)) {
           ext.externalLawState.lastExtLawRef = null;
         }
@@ -1022,11 +1056,12 @@ window.egovExt = window.egovExt || {};
       }
 
       const matches = [];
+      let m;
 
       // 1. 通常法令引用のスキャン
-      lawRefGlobalRegex.lastIndex = 0;
-      let m;
-      while ((m = lawRefGlobalRegex.exec(text)) !== null) {
+      if (hasLawRefMatch) {
+        lawRefGlobalRegex.lastIndex = 0;
+        while ((m = lawRefGlobalRegex.exec(text)) !== null) {
         let fullMatch = m[0];
         let rawLawWord = m[1];
         let prefixOffset = 0;
@@ -1144,53 +1179,60 @@ window.egovExt = window.egovExt || {};
           rawLawNum: extractedLawNum
         });
       }
+      }
 
       // 2. 同法・同令・同規則引用のスキャン
-      sameLawGlobalRegex.lastIndex = 0;
-      while ((m = sameLawGlobalRegex.exec(text)) !== null) {
-        matches.push({
-          type: 'sameLaw',
-          start: m.index,
-          end: m.index + m[0].length,
-          fullMatch: m[0],
-          sameWord: m[1],
-          rawClause: m[2],
-          rawArticle: m[3],
-          rawPara: m[6],
-          rawItem: m[7],
-          rawItemBranch: m[8]
-        });
+      if (hasSameLawMatch) {
+        sameLawGlobalRegex.lastIndex = 0;
+        while ((m = sameLawGlobalRegex.exec(text)) !== null) {
+          matches.push({
+            type: 'sameLaw',
+            start: m.index,
+            end: m.index + m[0].length,
+            fullMatch: m[0],
+            sameWord: m[1],
+            rawClause: m[2],
+            rawArticle: m[3],
+            rawPara: m[6],
+            rawItem: m[7],
+            rawItemBranch: m[8]
+          });
+        }
       }
 
       // 3. 同条引用のスキャン
-      sameArtGlobalRegex.lastIndex = 0;
-      while ((m = sameArtGlobalRegex.exec(text)) !== null) {
-        matches.push({
-          type: 'sameArt',
-          start: m.index,
-          end: m.index + m[0].length,
-          fullMatch: m[0],
-          sameWord: m[1],
-          artBranch: m[2],
-          rawPara: m[3],
-          rawItem: m[4],
-          rawItemBranch: m[5]
-        });
+      if (hasSameArtMatch) {
+        sameArtGlobalRegex.lastIndex = 0;
+        while ((m = sameArtGlobalRegex.exec(text)) !== null) {
+          matches.push({
+            type: 'sameArt',
+            start: m.index,
+            end: m.index + m[0].length,
+            fullMatch: m[0],
+            sameWord: m[1],
+            artBranch: m[2],
+            rawPara: m[3],
+            rawItem: m[4],
+            rawItemBranch: m[5]
+          });
+        }
       }
 
       // 4. 自条例の条文参照（リセット用）
-      localArtGlobalRegex.lastIndex = 0;
-      while ((m = localArtGlobalRegex.exec(text)) !== null) {
-        matches.push({
-          type: 'localRef',
-          start: m.index,
-          end: m.index + m[0].length,
-          fullMatch: m[0]
-        });
+      if (hasArtChar) {
+        localArtGlobalRegex.lastIndex = 0;
+        while ((m = localArtGlobalRegex.exec(text)) !== null) {
+          matches.push({
+            type: 'localRef',
+            start: m.index,
+            end: m.index + m[0].length,
+            fullMatch: m[0]
+          });
+        }
       }
 
       // 5. 条番号なし単独法令名（e-Gov該当ページ直接ジャンプリンク）のスキャン
-      if (lawDocLinkRegexes) {
+      if (hasLawDocMatch && lawDocLinkRegexes) {
         lawDocLinkRegexes.global.lastIndex = 0;
         let mDoc;
         while ((mDoc = lawDocLinkRegexes.global.exec(text)) !== null) {
@@ -1696,23 +1738,21 @@ window.egovExt = window.egovExt || {};
     const targetContainer = container || (ext.getLawBody ? ext.getLawBody() : document.querySelector('#primaryInner2, #primary, .reiki-detail #content'));
     if (!targetContainer) return;
 
+    const leafBlocks = ext.collectLeafBlocks ? ext.collectLeafBlocks(targetContainer, {
+      excludedSelector: '.egov-ext-law-ref, .egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section'
+    }) : [];
+
     // 条例文脈から初回公布番号と略称定義（「以下「法」という。」等）を学習
-    scanKnownLawsAndAliases(targetContainer);
+    scanKnownLawsAndAliases(targetContainer, leafBlocks);
     ext.externalLawState.lastExtLawRef = null;
 
-    if (ext.collectLeafBlocks) {
-      const leafBlocks = ext.collectLeafBlocks(targetContainer, {
-        excludedSelector: '.egov-ext-law-ref, .egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section'
-      });
-
-      if (leafBlocks.length > 0) {
-        if (container) {
-          leafBlocks.forEach(processBlockForExternalLaw);
-        } else if (ext.runTaskInChunks) {
-          ext.runTaskInChunks('externalLaw', leafBlocks, processBlockForExternalLaw, 100);
-        } else {
-          leafBlocks.forEach(processBlockForExternalLaw);
-        }
+    if (leafBlocks.length > 0) {
+      if (container) {
+        leafBlocks.forEach(processBlockForExternalLaw);
+      } else if (ext.runTaskInChunks) {
+        ext.runTaskInChunks('externalLaw', leafBlocks, processBlockForExternalLaw, 100);
+      } else {
+        leafBlocks.forEach(processBlockForExternalLaw);
       }
     }
 
