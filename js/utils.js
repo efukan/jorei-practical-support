@@ -1612,6 +1612,98 @@ window.egovExt = window.egovExt || {};
   ext.NETWORK_ERROR_MESSAGE = '通信に失敗しました。少し待ってから、もう一度マウスを当ててください。';
 
   /**
+   * URL のクエリパラメータ（?keyword= / ?query=）から検索キーワード配列を取得する。
+   * @returns {string[]}
+   */
+  ext.getQueryKeywords = function() {
+    try {
+      const urlParams = new URLSearchParams(window.location.search || '');
+      const rawKeyword = urlParams.get('keyword') || urlParams.get('query') || '';
+      return rawKeyword ? rawKeyword.split(/[　\s]+/).filter(Boolean) : [];
+    } catch (e) {
+      return [];
+    }
+  };
+
+  /**
+   * 要素内の検索語ハイライト（span.query）を一時的に解除してプレーンテキスト化し、
+   * 解除した語句の一覧（重複除去済み）を返す。span.query が無ければ空配列を返す。
+   * @param {HTMLElement} container
+   * @returns {string[]}
+   */
+  ext.unwrapQuerySpans = function(container) {
+    if (!container || !container.querySelectorAll) return [];
+    const querySpans = container.querySelectorAll('span.query');
+    if (querySpans.length === 0) return [];
+    const unwrappedSet = new Set();
+    querySpans.forEach(span => {
+      const parent = span.parentNode;
+      if (!parent) return;
+      const text = span.textContent || '';
+      if (text) unwrappedSet.add(text);
+      parent.replaceChild(document.createTextNode(text), span);
+    });
+    container.normalize();
+    return Array.from(unwrappedSet);
+  };
+
+  /**
+   * 要素内のテキストノードに検索語ハイライト（span.query）を再適用する。
+   * @param {HTMLElement} container
+   * @param {string[]} keywords
+   */
+  ext.reHighlightKeywords = function(container, keywords) {
+    if (!container || !keywords || keywords.length === 0) return;
+    keywords.forEach(keyword => {
+      if (!keyword) return;
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null, false);
+      const textNodes = [];
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.parentNode && node.parentNode.tagName === 'SPAN' && node.parentNode.classList.contains('query')) {
+          continue;
+        }
+        const parentTagName = (node.parentNode && node.parentNode.tagName || '').toLowerCase();
+        if (parentTagName === 'script' || parentTagName === 'style' || parentTagName === 'textarea') {
+          continue;
+        }
+        textNodes.push(node);
+      }
+
+      textNodes.forEach(node => {
+        const text = node.nodeValue;
+        if (!text || !text.includes(keyword)) return;
+        const parent = node.parentNode;
+        if (!parent) return;
+
+        const frag = document.createDocumentFragment();
+        let lastIndex = 0;
+        let index = text.indexOf(keyword);
+
+        while (index !== -1) {
+          if (index > lastIndex) {
+            frag.appendChild(document.createTextNode(text.substring(lastIndex, index)));
+          }
+
+          const span = document.createElement('span');
+          span.className = 'query';
+          span.appendChild(document.createTextNode(keyword));
+          frag.appendChild(span);
+
+          lastIndex = index + keyword.length;
+          index = text.indexOf(keyword, lastIndex);
+        }
+
+        if (lastIndex < text.length) {
+          frag.appendChild(document.createTextNode(text.substring(lastIndex)));
+        }
+
+        parent.replaceChild(frag, node);
+      });
+    });
+  };
+
+  /**
    * 通信が失敗したときに1回だけ取り直す fetch。
    * 一時的な失敗で吹き出しがエラーになり、拡張機能の管理画面に警告が積もるのを防ぐ。
    * 取り直しても失敗したら、egovNetworkError を付けた Error を投げる。

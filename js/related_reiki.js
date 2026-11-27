@@ -1076,6 +1076,15 @@ window.egovExt = window.egovExt || {};
     // 原文保存
     ext.saveOriginalHTML(block);
 
+    // ?keyword= 検索ハイライト（span.query）が例規名を分断している場合は一時的に平坦化し、処理後に再適用する
+    let queryWordsToRestore = null;
+    if (ext.unwrapQuerySpans && block.querySelector && block.querySelector('span.query')) {
+      const unwrapped = ext.unwrapQuerySpans(block);
+      const urlWords = ext.getQueryKeywords ? ext.getQueryKeywords() : [];
+      queryWordsToRestore = urlWords.length > 0 ? urlWords : unwrapped;
+    }
+
+    try {
     // テキストノード走査
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -1388,6 +1397,11 @@ window.egovExt = window.egovExt || {};
 
       if (textNode.parentNode) {
         textNode.parentNode.replaceChild(frag, textNode);
+      }
+    }
+    } finally {
+      if (queryWordsToRestore && queryWordsToRestore.length > 0 && ext.reHighlightKeywords) {
+        ext.reHighlightKeywords(block, queryWordsToRestore);
       }
     }
   }

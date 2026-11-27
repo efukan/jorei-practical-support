@@ -570,6 +570,70 @@ async function main() {
     );
   });
 
+  console.log('\n--- 7. 実サイト検証で見つかったエッジケースの回帰テスト ---');
+
+  await runTest('国の法令の単独リンク化が「個人情報の保護に関する法律施行条例」等を途中切断しない', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　個人情報の保護に関する法律（平成15年法律第57号）第106条第1項の規定により審議会を置く。'),
+      d1('hL20:::2:2', '<b>第２条</b>　個人情報の保護に関する法律施行条例（令和4年兵庫県条例第44号。以下「個人情報保護法施行条例」という。）第3条第1項及び個人情報の保護に関する法律の施行に関する条例第2条の規定に基づく事項を調査審議する。')
+    ].join(''));
+    const art2 = q.doc.getElementById('h:hL20:::2:2');
+    const docLinks = Array.from(art2.querySelectorAll('.egov-ext-law-doc-link'));
+    assert.strictEqual(docLinks.length, 0, '自治体施行条例名の一部を国の法令単独リンクに切断しない');
+    const related = Array.from(art2.querySelectorAll('.egov-ext-related-reiki'));
+    assert(
+      related.some(el => el.dataset.reikiTitle === '個人情報の保護に関する法律施行条例'),
+      '「個人情報の保護に関する法律施行条例」がフルネームで自治体例規として検出される'
+    );
+    assert(
+      related.some(el => el.dataset.reikiTitle === '個人情報の保護に関する法律の施行に関する条例'),
+      '「個人情報の保護に関する法律の施行に関する条例」がフルネームで自治体例規として検出される'
+    );
+  });
+
+  await runTest('?keyword= 検索ハイライト（span.query）があっても国の法令・他例規・例規内参照が途中切断されない', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<b>第１条</b>　行政機関の保有する情報の<span class="query">公開</span>に関する法律（平成11年法律第42号）第5条第1号及び札幌市情報<span class="query">公開</span>条例（平成11年条例第41号）第2条第1項による。この場合において、<span class="query">第</span>2条の規定を準用する。'),
+      d1('hL20:::2:2', '<b>第２条</b>　この条例は、<span class="query">公開</span>請求の手続を定める。')
+    ].join(''));
+    const art1 = q.doc.getElementById('h:hL20:::2:1');
+    const extLaw = art1.querySelector('.egov-ext-law-ref');
+    assert(extLaw, '国の引用法令が検出される');
+    assert.strictEqual(extLaw.dataset.lawName, '行政機関の保有する情報の公開に関する法律');
+    const related = art1.querySelector('.egov-ext-related-reiki');
+    assert(related, '同一自治体の別例規が検出される');
+    assert.strictEqual(related.dataset.reikiTitle, '札幌市情報公開条例');
+    const localRef = art1.querySelector('.egov-ext-local-ref');
+    assert(localRef, 'span.query で分断された例規内参照も検出される');
+    assert.strictEqual(localRef.dataset.egovLocalLabel, '第２条');
+    assert(art1.querySelectorAll('span.query').length >= 3, '処理後に検索キーワードの span.query が再適用される');
+  });
+
+  await runTest('字下げ補正 OFF（disableIndentConversion）時に margin-top / margin-bottom が残留しない', async () => {
+    const q = await setupPage([
+      d1('hL20:::2:1', '<p>第１条　テスト条文です。</p>'),
+      d1('hL20:::2:1-1', '<p>(1)　テスト号です。</p>')
+    ].join(''));
+    const line1 = q.doc.getElementById('h:hL20:::2:1');
+    const p1 = line1.querySelector('p');
+    q.ext.processIndentForElement(line1);
+    assert.strictEqual(p1.style.marginTop, '1em');
+    assert.strictEqual(p1.style.marginBottom, '0px');
+    q.ext.disableIndentConversion();
+    assert.strictEqual(p1.style.marginTop, '', 'margin-top が完全に除去される');
+    assert.strictEqual(p1.style.marginBottom, '', 'margin-bottom が完全に除去される');
+    assert.strictEqual(p1.style.paddingLeft, '', 'padding-left が完全に除去される');
+  });
+
+  await runTest('行間設定の表示・プレビュー・実適用値が 1.85 / 2.1 で一致する', async () => {
+    const popupHtml = fs.readFileSync(path.join(ROOT, 'popup.html'), 'utf8');
+    const optionsHtml = fs.readFileSync(path.join(ROOT, 'options.html'), 'utf8');
+    const optionsJs = fs.readFileSync(path.join(ROOT, 'js/options.js'), 'utf8');
+    assert(popupHtml.includes('ゆったり (1.85)') && popupHtml.includes('広め (2.1)'), 'popup.html の行間表記が一致');
+    assert(optionsHtml.includes('ゆったり (1.85)') && optionsHtml.includes('広め (2.1)'), 'options.html の行間表記が一致');
+    assert(optionsJs.includes("relaxed: '1.85'") && optionsJs.includes("loose: '2.1'"), 'options.js のプレビュー行間値が一致');
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

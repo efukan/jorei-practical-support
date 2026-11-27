@@ -216,6 +216,9 @@
               if (!nextEl.hasAttribute('data-egov-ext-orig-margin-top')) {
                 nextEl.setAttribute('data-egov-ext-orig-margin-top', nextEl.style.marginTop || '');
               }
+              if (!nextEl.hasAttribute('data-egov-ext-orig-margin-bottom') && nextEl.style.marginBottom) {
+                nextEl.setAttribute('data-egov-ext-orig-margin-bottom', nextEl.style.marginBottom);
+              }
               nextEl.style.setProperty('margin-top', '0px', 'important');
               nextEl.style.setProperty('margin-bottom', '0px', 'important');
               nextEl.classList.add('egov-ext-indent-caption-margin');
@@ -318,6 +321,8 @@
           el.style.removeProperty('margin-top');
         }
         el.removeAttribute('data-egov-ext-orig-margin-top');
+      } else {
+        el.style.removeProperty('margin-top');
       }
 
       if (el.hasAttribute('data-egov-ext-orig-margin-bottom')) {
@@ -328,6 +333,8 @@
           el.style.removeProperty('margin-bottom');
         }
         el.removeAttribute('data-egov-ext-orig-margin-bottom');
+      } else {
+        el.style.removeProperty('margin-bottom');
       }
 
       el.classList.remove('egov-ext-indent-article', 'egov-ext-indent-item', 'egov-ext-indent-subitem', 'egov-ext-indent-caption', 'egov-ext-indent-caption-margin');

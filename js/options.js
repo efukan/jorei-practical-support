@@ -126,8 +126,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
     const lineHeights = {
       default: '1.6',
-      relaxed: '1.8',
-      loose: '2.0'
+      relaxed: '1.85',
+      loose: '2.1'
     };
     // 本文に使うものと同じ並び（js/utils.js の ext.READING_FONT_FAMILIES）
     const fontFamilies = {

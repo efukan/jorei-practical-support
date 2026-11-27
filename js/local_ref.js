@@ -638,6 +638,16 @@ window.egovExt = window.egovExt || {};
     // 目次・題名など、最初の条より前の行は対象外（目次の「（第１条―第４条）」を拾わない）
     if (!here && !isAfterFirstArticle(index, block)) return;
 
+    // ?keyword= 検索ハイライト（span.query）が条番号等を分断している場合は一時的に平坦化し、処理後に再適用する
+    let queryWordsToRestore = null;
+    if (ext.unwrapQuerySpans && block.querySelector && block.querySelector('span.query')) {
+      if (ext.saveOriginalHTML) ext.saveOriginalHTML(block);
+      const unwrapped = ext.unwrapQuerySpans(block);
+      const urlWords = ext.getQueryKeywords ? ext.getQueryKeywords() : [];
+      queryWordsToRestore = urlWords.length > 0 ? urlWords : unwrapped;
+    }
+
+    try {
     // ブロック内のテキストを文書順に並べ、各テキストノードの位置と種類を控える
     const segments = [];
     let fullText = '';
@@ -804,6 +814,11 @@ window.egovExt = window.egovExt || {};
       span.setAttribute('role', 'button');
       after.parentNode.replaceChild(span, after);
       span.appendChild(after);
+    }
+    } finally {
+      if (queryWordsToRestore && queryWordsToRestore.length > 0 && ext.reHighlightKeywords) {
+        ext.reHighlightKeywords(block, queryWordsToRestore);
+      }
     }
   }
 

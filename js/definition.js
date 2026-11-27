@@ -853,69 +853,10 @@ window.egovExt = window.egovExt || {};
     });
 
     // URLのパラメータから検索用キーワードを安全にパース
-    const urlParams = new URLSearchParams(window.location.search);
-    const rawKeyword = urlParams.get('keyword') || urlParams.get('query') || '';
-    const queryWords = rawKeyword ? rawKeyword.split(/[　\s]+/).filter(Boolean) : [];
-
-    const unwrapQuerySpans = (container) => {
-      const querySpans = container.querySelectorAll('span.query');
-      querySpans.forEach(span => {
-        const parent = span.parentNode;
-        if (!parent) return;
-        const textNode = document.createTextNode(span.textContent);
-        parent.replaceChild(textNode, span);
-      });
-      container.normalize();
-    };
-
-    const reHighlightKeywords = (container, keywords) => {
-      if (!keywords || keywords.length === 0) return;
-      keywords.forEach(keyword => {
-        const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null, false);
-        const textNodes = [];
-        let node;
-        while (node = walker.nextNode()) {
-          if (node.parentNode && node.parentNode.tagName === 'SPAN' && node.parentNode.classList.contains('query')) {
-            continue;
-          }
-          const parentTagName = (node.parentNode.tagName || '').toLowerCase();
-          if (parentTagName === 'script' || parentTagName === 'style' || parentTagName === 'textarea') {
-            continue;
-          }
-          textNodes.push(node);
-        }
-
-        textNodes.forEach(node => {
-          const text = node.nodeValue;
-          if (!text || !text.includes(keyword)) return;
-          const parent = node.parentNode;
-          if (!parent) return;
-
-          const frag = document.createDocumentFragment();
-          let lastIndex = 0;
-          let index = text.indexOf(keyword);
-
-          while (index !== -1) {
-            if (index > lastIndex) {
-              frag.appendChild(document.createTextNode(text.substring(lastIndex, index)));
-            }
-
-            const span = document.createElement('span');
-            span.className = 'query';
-            span.appendChild(document.createTextNode(keyword));
-            frag.appendChild(span);
-
-            lastIndex = index + keyword.length;
-            index = text.indexOf(keyword, lastIndex);
-          }
-
-          if (lastIndex < text.length) {
-            frag.appendChild(document.createTextNode(text.substring(lastIndex)));
-          }
-
-          parent.replaceChild(frag, node);
-        });
-      });
+    const queryWords = ext.getQueryKeywords ? ext.getQueryKeywords() : [];
+    const unwrapQuerySpans = (el) => (ext.unwrapQuerySpans ? ext.unwrapQuerySpans(el) : []);
+    const reHighlightKeywords = (el, keywords) => {
+      if (ext.reHighlightKeywords) ext.reHighlightKeywords(el, keywords);
     };
 
     // 同じ語の組み合わせの正規表現は使い回す（行ごとに作り直すと長い条例で重い）
@@ -934,7 +875,8 @@ window.egovExt = window.egovExt || {};
       }
 
       // span.query の平坦化
-      unwrapQuerySpans(block);
+      const unwrappedWords = unwrapQuerySpans(block);
+      const effectiveQueryWords = queryWords.length > 0 ? queryWords : unwrappedWords;
 
       const terms = Array.from(active.keys()).sort((a, b) => b.length - a.length);
       const cacheKey = terms.join('\u0000');
@@ -1005,7 +947,7 @@ window.egovExt = window.egovExt || {};
       });
 
       // 定義語ハイライト完了後に、元の検索キーワードを再適用（黄色ハイライト）
-      reHighlightKeywords(block, queryWords);
+      reHighlightKeywords(block, effectiveQueryWords);
     };
 
     if (targetContainer) {

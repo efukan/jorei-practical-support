@@ -916,15 +916,29 @@ window.egovExt = window.egovExt || {};
     const wrap = document.createElement('div');
     wrap.className = 'egov-ext-law-preview egov-ext-law-loading';
     const effectiveTitle = officialLawTitle || lawName;
-    wrap.innerHTML = 
-      '<div class="egov-ext-law-preview-header">' +
-        '<span class="egov-ext-law-preview-badge">国の法令</span>' +
-        '<span class="egov-ext-law-preview-title">' + effectiveTitle + ' ' + (rawClause || '') + '</span>' +
-      '</div>' +
-      '<div class="egov-ext-law-loading-body">' +
-        '<span class="egov-ext-spinner"></span>' +
-        '<span>e-Gov法令APIから条文を取得中...</span>' +
-      '</div>';
+
+    const header = document.createElement('div');
+    header.className = 'egov-ext-law-preview-header';
+    const badge = document.createElement('span');
+    badge.className = 'egov-ext-law-preview-badge';
+    badge.textContent = '国の法令';
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'egov-ext-law-preview-title';
+    titleSpan.textContent = `${effectiveTitle} ${rawClause || ''}`;
+    header.appendChild(badge);
+    header.appendChild(titleSpan);
+
+    const body = document.createElement('div');
+    body.className = 'egov-ext-law-loading-body';
+    const spinner = document.createElement('span');
+    spinner.className = 'egov-ext-spinner';
+    const msgSpan = document.createElement('span');
+    msgSpan.textContent = 'e-Gov法令APIから条文を取得中...';
+    body.appendChild(spinner);
+    body.appendChild(msgSpan);
+
+    wrap.appendChild(header);
+    wrap.appendChild(body);
     return wrap;
   }
 
@@ -941,17 +955,35 @@ window.egovExt = window.egovExt || {};
     const wrap = document.createElement('div');
     wrap.className = 'egov-ext-law-preview egov-ext-law-error';
     const effectiveTitle = officialLawTitle || lawName;
-    wrap.innerHTML = 
-      '<div class="egov-ext-law-preview-header">' +
-        '<span class="egov-ext-law-preview-badge">国の法令</span>' +
-        '<span class="egov-ext-law-preview-title">' + effectiveTitle + ' ' + (rawClause || '') + '</span>' +
-      '</div>' +
-      '<div class="egov-ext-law-error-body">' +
-        '<span>' + (msg || '条文を取得できませんでした') + '</span>' +
-        '<a href="https://laws.e-gov.go.jp/" target="_blank" rel="noopener noreferrer" class="egov-ext-law-preview-link" style="margin-top:8px; display:inline-flex;">' +
-          'e-Gov法令検索を開く ↗' +
-        '</a>' +
-      '</div>';
+
+    const header = document.createElement('div');
+    header.className = 'egov-ext-law-preview-header';
+    const badge = document.createElement('span');
+    badge.className = 'egov-ext-law-preview-badge';
+    badge.textContent = '国の法令';
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'egov-ext-law-preview-title';
+    titleSpan.textContent = `${effectiveTitle} ${rawClause || ''}`;
+    header.appendChild(badge);
+    header.appendChild(titleSpan);
+
+    const body = document.createElement('div');
+    body.className = 'egov-ext-law-error-body';
+    const msgSpan = document.createElement('span');
+    msgSpan.textContent = msg || '条文を取得できませんでした';
+    const link = document.createElement('a');
+    link.href = 'https://laws.e-gov.go.jp/';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.className = 'egov-ext-law-preview-link';
+    link.style.marginTop = '8px';
+    link.style.display = 'inline-flex';
+    link.textContent = 'e-Gov法令検索を開く ↗';
+    body.appendChild(msgSpan);
+    body.appendChild(link);
+
+    wrap.appendChild(header);
+    wrap.appendChild(body);
     return wrap;
   }
 
@@ -1002,6 +1034,16 @@ window.egovExt = window.egovExt || {};
       ext.externalLawState.lastExtLawRef = null;
     }
 
+    // ?keyword= 検索ハイライト（span.query）が法令名を分断している場合は一時的に平坦化し、処理後に再適用する
+    let queryWordsToRestore = null;
+    if (ext.unwrapQuerySpans && element.querySelector && element.querySelector('span.query')) {
+      if (ext.saveOriginalHTML) ext.saveOriginalHTML(element);
+      const unwrapped = ext.unwrapQuerySpans(element);
+      const urlWords = ext.getQueryKeywords ? ext.getQueryKeywords() : [];
+      queryWordsToRestore = urlWords.length > 0 ? urlWords : unwrapped;
+    }
+
+    try {
     // テキストノードのみを収集
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -1251,8 +1293,14 @@ window.egovExt = window.egovExt || {};
           if (OLD_VERSION_BEFORE_REGEX.test(text.slice(Math.max(0, matchStart - 5), matchStart))) {
             continue;
           }
+          const afterText = text.slice(matchEnd, matchEnd + 30);
           // 改正法の題名の一部（「地方税法等の一部を改正する法律」の「地方税法」）は引かない
-          if (/^等?の(?:一部|全部)を改正する/.test(text.slice(matchEnd, matchEnd + 12))) {
+          if (/^等?の(?:一部|全部)を改正する/.test(afterText)) {
+            continue;
+          }
+          // 別の法令・自治体例規の題名の一部（「個人情報の保護に関する法律施行条例」「地方自治法施行令」
+          // 「個人情報の保護に関する法律の施行に関する条例」等）を途中切断しない
+          if (/^(?:施行(?:令|規則|条例|規程|細則|法)|の施行(?:に関(?:する|し)|に伴う)[^。、，（）()\s　]{0,20}(?:条例|規則|規程|細則)|条例|規則|規程|細則|政令|省令|府令)/.test(afterText)) {
             continue;
           }
 
@@ -1556,6 +1604,11 @@ window.egovExt = window.egovExt || {};
           ext.saveOriginalHTML(element);
         }
         textNode.parentNode.replaceChild(frag, textNode);
+      }
+    }
+    } finally {
+      if (queryWordsToRestore && queryWordsToRestore.length > 0 && ext.reHighlightKeywords) {
+        ext.reHighlightKeywords(element, queryWordsToRestore);
       }
     }
   }

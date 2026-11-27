@@ -310,6 +310,7 @@ window.egovExt = window.egovExt || {};
 
     if (forceReset) {
       try {
+        if (ext.disableIndentConversion) ext.disableIndentConversion();
         if (ext.restoreAllOriginalHTML) ext.restoreAllOriginalHTML();
       } catch (e) {
         console.error("egov-ext: Error restoring original HTML:", e);
@@ -471,21 +472,47 @@ window.egovExt = window.egovExt || {};
   }
 
 
-  // メッセージ監視 (通信の受け口)
-  chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.type === 'SETTINGS_CHANGED') {
-      const prevFontSize = ext.settings.fontSize;
-      const prevLineHeight = ext.settings.lineHeight;
-      const prevFontFamily = ext.settings.fontFamily;
-      ext.settings = request.settings;
-      applySettings();
+  const READING_ENV_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily']);
+  const STYLE_ONLY_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily', 'highlightControl', 'printLayout', 'definitionColor']);
+
+  /**
+   * ポップアップ・詳細設定・他タブ同期からの設定変更を反映する共通ハンドラ。
+   * 同一設定の重複通知（onMessage と storage.onChanged の両方）を抑止し、
+   * 読書環境や表示スタイルのみの変更では本文の再解析を行わず高速に反映する。
+   * @param {Object} rawNewSettings
+   */
+  function handleSettingsUpdate(rawNewSettings) {
+    if (!rawNewSettings || typeof rawNewSettings !== 'object') return;
+    const prevSettings = ext.settings || {};
+    const nextSettings = Object.assign({}, prevSettings, rawNewSettings);
+
+    const allKeys = new Set([...Object.keys(prevSettings), ...Object.keys(nextSettings)]);
+    const changedKeys = [];
+    allKeys.forEach((key) => {
+      if (prevSettings[key] !== nextSettings[key]) {
+        changedKeys.push(key);
+      }
+    });
+    if (changedKeys.length === 0) return;
+
+    const wasGlobal = !!prevSettings.global;
+    const readingEnvChanged = changedKeys.some((key) => READING_ENV_KEYS.has(key));
+    const onlyStyleChanged = wasGlobal && !!nextSettings.global && changedKeys.every((key) => STYLE_ONLY_KEYS.has(key));
+
+    ext.settings = nextSettings;
+
+    if (onlyStyleChanged) {
+      if (ext.applyReadingEnv) {
+        ext.applyReadingEnv(ext.settings);
+      }
+      document.body.dataset.highlightControl = ext.settings.highlightControl || 'subtle';
+      document.body.classList.toggle('egov-ext-print-layout', !!ext.settings.printLayout);
+      if (ext.applyDefinitionColor) {
+        ext.applyDefinitionColor(ext.settings.definitionColor);
+      }
 
       // 文字サイズ・行間・フォントが動的変更された場合、インデントの動的再計算と目次Scrollspyのリフレッシュを実行
-      const readingEnvChanged = prevFontSize !== ext.settings.fontSize ||
-                                prevLineHeight !== ext.settings.lineHeight ||
-                                prevFontFamily !== ext.settings.fontFamily;
-
-      if (readingEnvChanged && ext.settings.global) {
+      if (readingEnvChanged) {
         if (ext.settings.indentCorrection && ext.disableIndentConversion && ext.enableIndentConversion) {
           ext.disableIndentConversion();
           ext.enableIndentConversion();
@@ -494,8 +521,27 @@ window.egovExt = window.egovExt || {};
           ext.setupScrollspy();
         }
       }
+      return;
+    }
+
+    applySettings();
+  }
+
+  // メッセージ監視 (通信の受け口)
+  chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request && request.type === 'SETTINGS_CHANGED') {
+      handleSettingsUpdate(request.settings);
     }
   });
+
+  // ストレージ変更監視（複数タブで条例ページを開いている場合もポップアップ変更を同期）
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === 'sync' && changes.egovSettings && changes.egovSettings.newValue) {
+        handleSettingsUpdate(changes.egovSettings.newValue);
+      }
+    });
+  }
 
   // 実行開始のトリガー
   if (document.readyState === 'loading') {
