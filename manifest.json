@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "条例Webアーカイブひもとき",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "条例Webアーカイブデータベースで条例を読むときの、行き来を減らします。参照条文・定義語・引用された国の法令・別の例規は、マウスを乗せるとその場に開きます。字下げの補正、括弧書きの薄字化、接続詞の色分け、条文ジャンプも。",
   "permissions": ["storage"],
   "host_permissions": [
