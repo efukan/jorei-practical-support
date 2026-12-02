@@ -39,6 +39,8 @@
         "js/definition.js",
         "js/indent.js",
         "js/jump_toc.js",
+        "js/backref.js",
+        "js/quick_toggle.js",
         "js/content.js"
       ],
       "run_at": "document_end"

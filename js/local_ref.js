@@ -157,6 +157,7 @@ window.egovExt = window.egovExt || {};
       realms: new Map(),     // realm -> article[]（文書順）
       articles: new Map(),   // 'realm/key' -> article
       lineInfo: new Map(),   // 末端ブロック -> { article, para, item }
+      supplHeads: new Map(), // realm（'s1' 等）-> 附則の見出しのテキスト（「附則（平成２４年６月１３日条例第３２号）」）
       firstArticleLine: -1
     };
 
@@ -216,6 +217,7 @@ window.egovExt = window.egovExt || {};
       if (SUPPL_HEAD_REGEX.test(text) && text.length <= 60 && !/。/.test(text) && index.firstArticleLine !== -1) {
         supplCount++;
         realm = 's' + supplCount;
+        index.supplHeads.set(realm, text.replace(/[\s　]+/g, ''));
         inAppendix = false;
         article = null;
         pendingRows = [];
@@ -839,6 +841,9 @@ window.egovExt = window.egovExt || {};
       return { article, para, item };
     }).filter(Boolean);
   }
+
+  /** 参照の印の data 属性から参照先を読む（逆引きの backref.js でも使う） */
+  ext.decodeLocalTargets = decodeTargets;
 
   function findLineInfo(index, el) {
     let cur = el;

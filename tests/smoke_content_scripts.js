@@ -615,9 +615,11 @@ async function check(name, fn) {
 
 async function runAllChecks() {
   console.log('\n--- 2. ユーティリティ & 設定状態 ---');
-  await check('ext.settings の18キー網羅（14機能トグル/セレクト＋定義語カラー＋読書環境3設定）', () => {
+  await check('ext.settings の20キー網羅（16機能トグル/セレクト＋定義語カラー＋読書環境3設定）', () => {
     const keys = Object.keys(ext.settings);
-    assert.strictEqual(keys.length, 18);
+    assert.strictEqual(keys.length, 20);
+    assert.strictEqual(ext.settings.backref, true);
+    assert.strictEqual(ext.settings.quickToggle, true);
     assert.strictEqual(ext.settings.jump, true);
     assert.strictEqual(ext.settings.toc, true);
     assert.strictEqual(ext.settings.externalLaw, true);
@@ -1516,7 +1518,9 @@ async function runAllChecks() {
     const container = document.getElementById('egov-ext-jump-container');
     assert(container, 'ヘッダージャンプバーがマウントされている');
     assert(container.parentElement && container.parentElement.classList.contains('navbar-end'), 'navbar-end 内に配置されている');
-    assert.strictEqual(container, container.parentElement.firstChild, 'navbar-end の先頭（例規集一覧の左）に配置されている');
+    const first = container.parentElement.firstElementChild;
+    const expectedFirst = first && first.id === 'egov-ext-quick-toggles' ? first.nextElementSibling : first;
+    assert.strictEqual(container, expectedFirst, 'navbar-end の先頭（表示の切り替えボタンがあればその右隣。例規集一覧の左）に配置されている');
     const input = document.getElementById('egov-ext-jump-input');
     assert(input, 'ジャンプ入力欄が存在する');
 

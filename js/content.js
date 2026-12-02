@@ -107,8 +107,10 @@ window.egovExt = window.egovExt || {};
       if (ext.disableIndentConversion) ext.disableIndentConversion();
       if (ext.disableExternalLawPreview) ext.disableExternalLawPreview();
       if (ext.disableRelatedReikiPreview) ext.disableRelatedReikiPreview();
+      if (ext.disableBackrefs) ext.disableBackrefs();
       if (ext.disableLocalRefs) ext.disableLocalRefs();
       if (ext.removeJumpBar) ext.removeJumpBar();
+      if (ext.removeQuickToggles) ext.removeQuickToggles();
       if (ext.removeSidebarTOC) ext.removeSidebarTOC();
       if (ext.clearReturnStack) ext.clearReturnStack();
       // 遅延表示タイマーが走っている可能性があるため、cancel経由で確実に停止させる
@@ -169,6 +171,16 @@ window.egovExt = window.egovExt || {};
       ext.disableLocalRefs();
     }
 
+    // 参照元の逆引きは例規内参照の印を材料にするので、どちらかがオフなら印を外す
+    if ((!ext.settings.backref || !ext.settings.popup) && ext.disableBackrefs) {
+      ext.disableBackrefs();
+    }
+
+    // 切り替えボタンの組を出さない設定なら外す
+    if (!ext.settings.quickToggle && ext.removeQuickToggles) {
+      ext.removeQuickToggles();
+    }
+
     // ジャンプ設定が無効化された場合はクリーンアップ
     if (!ext.settings.jump && ext.removeJumpBar) {
       ext.removeJumpBar();
@@ -227,6 +239,7 @@ window.egovExt = window.egovExt || {};
           lastObservedUrl = currentUrl;
           ext.cancelAllTasks();
           if (ext.removeJumpBar) ext.removeJumpBar();
+          if (ext.removeQuickToggles) ext.removeQuickToggles();
           if (ext.removeSidebarTOC) ext.removeSidebarTOC();
           if (ext.clearReturnStack) ext.clearReturnStack();
           if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
@@ -319,6 +332,7 @@ window.egovExt = window.egovExt || {};
 
     if (!isLawPage) {
       if (ext.removeJumpBar) ext.removeJumpBar();
+      if (ext.removeQuickToggles) ext.removeQuickToggles();
       if (ext.removeSidebarTOC) ext.removeSidebarTOC();
       if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
       if (ext.globalDOMObserver) {
@@ -340,6 +354,9 @@ window.egovExt = window.egovExt || {};
     // 実行中のタスク群をキャンセルしてしまわないよう、タスク開始前に適用対象を記録する
     lastAppliedBody = container;
     lastAppliedFirstLine = firstLawLine(container);
+
+    // 参照元の印（行の末尾の「↩3」）は行のテキストに入るので、索引を読む前に必ず取り除く
+    if (ext.removeBackrefs) ext.removeBackrefs();
 
     // 条・項・号の構造索引（例規内参照・定義語の範囲で使う）。横書き変換で号の「一」が「(1)」に
     // 変わる前に読む必要があるので、最初に作る
@@ -460,6 +477,24 @@ window.egovExt = window.egovExt || {};
         ext.initJumpAndTOC();
       } catch (e) {
         console.error("egov-ext: Error initializing jump and TOC:", e);
+      }
+    }
+
+    // 参照元の逆引き（条・項・号の左の「↩3」）。例規内参照の検出が済んでから動くよう、タスクの列の最後に入れる
+    if (ext.settings.backref && ext.settings.popup && ext.enableBackrefs) {
+      try {
+        ext.enableBackrefs();
+      } catch (e) {
+        console.error("egov-ext: Error enabling back references:", e);
+      }
+    }
+
+    // ヘッダーの表示の切り替えボタン（算用数字・括弧・接続詞・定義語・参照元）
+    if (ext.setupQuickToggles) {
+      try {
+        ext.setupQuickToggles();
+      } catch (e) {
+        console.error("egov-ext: Error setting up quick toggles:", e);
       }
     }
 

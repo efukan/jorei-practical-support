@@ -28,6 +28,8 @@ window.egovExt = window.egovExt || {};
     toc: true,
     externalLaw: true,
     relatedReiki: true,
+    backref: true,
+    quickToggle: true,
     fontSize: 'default',
     lineHeight: 'default',
     fontFamily: 'ud-gothic'
@@ -908,6 +910,8 @@ window.egovExt = window.egovExt || {};
     const scroll = document.createElement('div');
     scroll.className = 'egov-ext-popup__scroll';
     nodes.forEach(node => scroll.appendChild(node));
+    // 本文から複製した行に付いてくる参照元の印（backref.js が行の末尾に足す「↩3」）は吹き出しに出さない
+    scroll.querySelectorAll('.egov-ext-backref-btn').forEach(btn => btn.remove());
     el.appendChild(scroll);
     ext.applyTextConversionsToPopup(scroll);
     return scroll;

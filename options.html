@@ -265,11 +265,49 @@
             </div>
             <div class="card-text">
               <span class="label">条文ジャンプ検索</span>
-              <span class="desc">サイト最上部ヘッダーに常設の入力窓を配置します。条番号（半角/全角「12」「12-2」など）を入力してEnterキーを押すだけで、該当条文へ一瞬でスムーズスクロール移動します（キーボードショートカット「J」キーでも入力窓に即座にフォーカスできます）。</span>
+              <span class="desc">サイト最上部ヘッダーに常設の入力窓を配置します。条番号（半角/全角「12」「12-2」など）を入力してEnterキーを押すだけで、該当条文へ一瞬でスムーズスクロール移動します（キーボードの「J」「/」「Ctrl+K」（Mac は「⌘K」）で入力窓へ移れます。ほかの入力欄で文字を打っているときは働きません）。</span>
             </div>
           </div>
           <label class="switch">
             <input type="checkbox" id="feature-jump" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 14L4 9l5-5" />
+                <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+              </svg>
+            </div>
+            <div class="card-text">
+              <span class="label">参照元の逆引き</span>
+              <span class="desc">条・項・号の行の左に、この例規の中でそこを参照している箇所の数（「↩3」）を出します。印にマウスを乗せる（押す）と参照元の条項と参照している文の前後が一覧で出て、押すとそこへ移動します（右下の「↩ 第◯条へ戻る」で元の位置へ戻れます）。材料は「参照条文ポップアップ」が見つけた例規内参照だけで、通信はしません。そのため参照条文ポップアップがオンのときに働きます。</span>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-backref" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="7" width="20" height="10" rx="5" />
+                <circle cx="16" cy="12" r="3" fill="currentColor" />
+              </svg>
+            </div>
+            <div class="card-text">
+              <span class="label">ヘッダーの切り替えボタン</span>
+              <span class="desc">条文ジャンプの入力窓の左に「算用数字」「括弧」「接続詞」「定義語」「参照元」のボタンを並べ、その場で各機能をオン・オフできるようにします（オンは塗った丸、オフは白抜きの丸）。押した結果は設定として保存され、ポップアップや他のタブにも反映されます。画面の幅が狭いときは「参照元」から順に隠します。</span>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-quickToggle" checked>
             <span class="slider"></span>
           </label>
         </div>

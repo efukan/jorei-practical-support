@@ -634,6 +634,133 @@ async function main() {
     assert(optionsJs.includes("relaxed: '1.85'") && optionsJs.includes("loose: '2.1'"), 'options.js のプレビュー行間値が一致');
   });
 
+  console.log('\n--- 参照元の逆引き (backref.js)・切り替えボタン (quick_toggle.js) ---');
+  const waitTasks = async (ext) => {
+    for (let i = 0; i < 200 && Object.values(ext.activeTasks).some(Boolean); i++) {
+      await new Promise(r => setTimeout(r, 5));
+    }
+  };
+  const br = await setupPage(D1_BODY);
+  br.ext.enableBackrefs();
+  await waitTasks(br.ext);
+  const brLine = (id) => br.doc.getElementById('h:' + id);
+  const badgeOf = (id) => brLine(id).querySelector('.egov-ext-backref-btn');
+  const listOf = (id) => {
+    const content = br.ext._backrefInternals.buildBackrefList(badgeOf(id));
+    return Array.from(content.querySelectorAll('.egov-ext-backref-path')).map(e => e.textContent);
+  };
+
+  await runTest('参照先の条・項・号の最初の行に、参照元の数の印を付ける', () => {
+    assert.deepStrictEqual(listOf('hL20:::2:1'), ['第３条第１項第１号', '第３条第３項']);
+    assert.strictEqual(badgeOf('hL20:::2:1').textContent, '↩2');
+    // 号への参照（「前号」「第１項第１号」）は号の行に
+    assert.deepStrictEqual(listOf('hL20:::2:3-1'), ['第３条第１項第２号', '第３条第３項']);
+    // 条全体（「前条」）と第１項（「前項」「前２項」）への参照は、条の頭の行にまとめて数える
+    assert.deepStrictEqual(listOf('hL20:::2:3'), ['第３条第２項', '第３条第３項', '第４条第１項']);
+    assert.strictEqual(badgeOf('hL20:::2:3').dataset.egovBackrefLabel, '第３条（第１項を含む）');
+  });
+
+  await runTest('自分の中を指す参照（「次の各号」「当該各号」）は数えない', () => {
+    assert.strictEqual(badgeOf('hL20:::2:2'), null);
+    assert.strictEqual(badgeOf('hL20:::2:2-2'), null);
+    // 他の条からの参照（第４条の「第２条第１号」）は数える
+    assert.deepStrictEqual(listOf('hL20:::2:2-1'), ['第４条第１項']);
+  });
+
+  await runTest('附則からの参照は附則の名前で、改正附則は見出しを付けて出す', () => {
+    assert.deepStrictEqual(listOf('hL20:::2:4'), ['附則第２項']);
+    assert.deepStrictEqual(listOf('kL20:X:1'), ['附則（令和３年条例第１号）第２条']);
+  });
+
+  await runTest('一覧の抜き出しは参照の前後で、行頭の番号を省き参照の語を強調する', () => {
+    const content = br.ext._backrefInternals.buildBackrefList(badgeOf('hL20:::2:3'));
+    const snippet = content.querySelectorAll('.egov-ext-backref-snippet')[2];
+    assert.strictEqual(snippet.querySelector('mark').textContent, '前条');
+    assert(snippet.textContent.startsWith('利用者は、前条の許可'), snippet.textContent);
+  });
+
+  await runTest('印は行の末尾に足し、行のテキストの頭（「第１条」）を変えない', () => {
+    const line = brLine('hL20:::2:1');
+    assert(line.lastElementChild.classList.contains('egov-ext-backref-btn'));
+    assert(line.classList.contains('egov-ext-backref-host'));
+    assert(/^第１条/.test(line.textContent.trim()));
+  });
+
+  await runTest('吹き出しに複製した行からは印を取り除く', () => {
+    const pop = br.doc.createElement('div');
+    br.ext.setPopupContent(pop, brLine('hL20:::2:1').cloneNode(true));
+    assert.strictEqual(pop.querySelectorAll('.egov-ext-backref-btn').length, 0);
+    assert(pop.textContent.includes('この条例は'));
+  });
+
+  await runTest('印を取り除くと、本文の HTML は印を付ける前と一字一句同じに戻る', async () => {
+    const fresh = await setupPage(D1_BODY);
+    const body = fresh.ext.getLawBody();
+    const before = body.innerHTML;
+    fresh.ext.enableBackrefs();
+    await waitTasks(fresh.ext);
+    assert(body.querySelectorAll('.egov-ext-backref-btn').length > 0);
+    fresh.ext.removeBackrefs();
+    assert.strictEqual(body.innerHTML, before);
+  });
+
+  await runTest('参照元の逆引き・参照条文ポップのどちらかがオフなら印を付けない', async () => {
+    const off = await setupPage(D1_BODY, { backref: false });
+    off.ext.enableBackrefs();
+    await waitTasks(off.ext);
+    assert.strictEqual(off.doc.querySelectorAll('.egov-ext-backref-btn').length, 0);
+    const offPopup = await setupPage(D1_BODY, { popup: false });
+    offPopup.ext.enableBackrefs();
+    await waitTasks(offPopup.ext);
+    assert.strictEqual(offPopup.doc.querySelectorAll('.egov-ext-backref-btn').length, 0);
+  });
+
+  await runTest('切り替えボタンは条文ジャンプの左に並び、押すと設定を保存する', async () => {
+    const q = await setupPage(D1_BODY);
+    const nav = q.doc.createElement('nav');
+    nav.className = 'header navbar';
+    nav.innerHTML = '<div class="navbar-menu"><div class="navbar-end"><a class="navbar-item">例規集一覧</a></div></div>';
+    q.doc.body.prepend(nav);
+    let saved = null;
+    q.w.chrome.storage.sync.set = async (v) => { saved = v.egovSettings; };
+    q.ext.mountJumpBar();
+    q.ext.setupQuickToggles();
+    const end = q.doc.querySelector('.navbar-end');
+    assert.deepStrictEqual(Array.from(end.children).map(c => c.id || c.textContent), ['egov-ext-quick-toggles', 'egov-ext-jump-container', '例規集一覧']);
+    const keys = Array.from(q.doc.querySelectorAll('.egov-ext-quick-btn')).map(b => b.dataset.key);
+    assert.deepStrictEqual(keys, ['horizontal', 'dim', 'conjunction', 'definition', 'backref']);
+    const dimBtn = q.doc.querySelector('.egov-ext-quick-btn[data-key="dim"]');
+    assert.strictEqual(dimBtn.getAttribute('aria-pressed'), 'true');
+    dimBtn.click();
+    for (let i = 0; i < 50 && !saved; i++) await new Promise(r => setTimeout(r, 5));
+    assert(saved && saved.dim === false && saved.horizontal === true, '括弧だけをオフにして保存する');
+    assert.strictEqual(dimBtn.getAttribute('aria-pressed'), 'false');
+    // 一度付けたら付け直しても1組だけ
+    q.ext.setupQuickToggles();
+    assert.strictEqual(q.doc.querySelectorAll('#egov-ext-quick-toggles').length, 1);
+    // 設定でオフにすると取り除く
+    q.ext.settings.quickToggle = false;
+    q.ext.setupQuickToggles();
+    assert.strictEqual(q.doc.getElementById('egov-ext-quick-toggles'), null);
+
+    // 「/」「Ctrl+K」で条文ジャンプの入力欄へ移る。ほかの入力欄で打っているときは横取りしない
+    const input = q.doc.getElementById('egov-ext-jump-input');
+    const press = (target, init) => target.dispatchEvent(new q.w.KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, init)));
+    input.blur();
+    press(q.doc.body, { key: '/' });
+    assert.strictEqual(q.doc.activeElement, input, '「/」で入力欄へ');
+    input.blur();
+    press(q.doc.body, { key: 'k', ctrlKey: true });
+    assert.strictEqual(q.doc.activeElement, input, '「Ctrl+K」で入力欄へ');
+    const other = q.doc.createElement('textarea');
+    q.doc.body.appendChild(other);
+    other.focus();
+    const ev = new q.w.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+    other.dispatchEvent(ev);
+    assert.strictEqual(q.doc.activeElement, other, 'ほかの入力欄では横取りしない');
+    assert.strictEqual(ev.defaultPrevented, false);
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

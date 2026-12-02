@@ -682,7 +682,7 @@ window.egovExt = window.egovExt || {};
             '<line x1="21" y1="21" x2="16.65" y2="16.65"/>' +
           '</svg>' +
         '</span>' +
-        '<input type="text" id="egov-ext-jump-input" class="egov-ext-jump-input" placeholder="条番号 (例: 12)" autocomplete="off" spellcheck="false" />' +
+        '<input type="text" id="egov-ext-jump-input" class="egov-ext-jump-input" placeholder="条番号 (例: 12)" title="条番号で移動（ショートカット: J・/・Ctrl+K・⌘K）" autocomplete="off" spellcheck="false" />' +
         '<button type="button" id="egov-ext-jump-btn" class="egov-ext-jump-btn">移動</button>' +
         '<div class="egov-ext-jump-nav-btns">' +
           '<button type="button" id="egov-ext-jump-prev" class="egov-ext-jump-nav-btn" title="前の条文へ (Shift+P)">◀</button>' +
@@ -690,8 +690,11 @@ window.egovExt = window.egovExt || {};
         '</div>' +
       '</div>';
 
-    // 挿入位置: 右上の「例規集一覧」のすぐ左（navbar-endの先頭）
-    if (navbarEnd && navbarEnd.firstChild) {
+    // 挿入位置: 右上の「例規集一覧」のすぐ左（navbar-endの先頭。表示の切り替えボタンがあればその右隣）
+    const quickToggles = navbarEnd ? navbarEnd.querySelector(':scope > #egov-ext-quick-toggles') : null;
+    if (quickToggles) {
+      navbarEnd.insertBefore(container, quickToggles.nextSibling);
+    } else if (navbarEnd && navbarEnd.firstChild) {
       navbarEnd.insertBefore(container, navbarEnd.firstChild);
     } else if (navbarEnd) {
       navbarEnd.appendChild(container);
@@ -730,7 +733,8 @@ window.egovExt = window.egovExt || {};
     if (prevBtn) prevBtn.addEventListener('click', () => ext.stepArticle(-1));
     if (nextBtn) nextBtn.addEventListener('click', () => ext.stepArticle(1));
 
-    // ショートカットキー (Jキーでフォーカス)
+    // ショートカットキー（J・/ で入力欄へ。Ctrl+K・⌘K、従来の Ctrl+J・⌘J も。
+    // 「/」「Ctrl+K」は e-Gov法令ひもときと同じ。ほかの入力欄で文字を打っているときは横取りしない）
     const onKeydownGlobal = (e) => {
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) {
@@ -740,13 +744,14 @@ window.egovExt = window.egovExt || {};
         return;
       }
 
-      if ((e.key === 'j' || e.key === 'J') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const noMod = !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (noMod && (e.key === 'j' || e.key === 'J' || e.key === '/')) {
         e.preventDefault();
         if (input) {
           input.focus();
           input.select();
         }
-      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'j' || e.key === 'J')) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'j' || e.key === 'J' || e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         if (input) {
           input.focus();

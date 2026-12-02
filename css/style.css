@@ -477,6 +477,7 @@ body[data-highlight-control="none"] span[style*="background-color: rgb(255, 255,
   body.egov-ext-print-layout .egov-ext-definition-sidebar-btn,
   body.egov-ext-print-layout .egov-ext-definition-sidebar,
   body.egov-ext-print-layout #egov-ext-jump-container,
+  body.egov-ext-print-layout #egov-ext-quick-toggles,
   body.egov-ext-print-layout #egov-ext-toc-section {
     display: none !important;
   }
@@ -1739,4 +1740,256 @@ a.egov-ext-related-reiki-link:focus {
 }
 
 
+/* ==========================================================================
+   10. 表示の切り替えボタン（Quick Toggles）
+   ========================================================================== */
 
+/* 条文ジャンプの入力欄の左隣。算用数字・括弧・接続詞・定義語・参照元をその場でオン・オフする。
+   e-Gov法令ひもときと同じ形（オンは塗りと塗った丸、オフは灰色の文字と白抜きの丸。色と形の両方で分かる）で、
+   色は条文ジャンプの入力欄と同じ条例DBの青緑（#195872）にそろえる */
+.egov-ext-quick-toggles-item {
+  display: flex !important;
+  align-items: center !important;
+  padding: 0 0 0 8px !important;
+  height: 100% !important;
+  box-sizing: border-box !important;
+  align-self: center !important;
+}
+
+.egov-ext-quick-toggles {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 3px;
+  gap: 2px;
+  border: 1.5px solid #dadce0;
+  border-radius: 20px;
+  background: #ffffff;
+  box-sizing: border-box;
+}
+
+.egov-ext-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  margin: 0;
+  padding: 0 9px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #80868b;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.egov-ext-quick-btn:hover {
+  background: rgba(25, 88, 114, 0.08);
+  color: #3c4043;
+}
+
+.egov-ext-quick-btn:focus-visible {
+  outline: 2px solid #195872;
+  outline-offset: 1px;
+}
+
+.egov-ext-quick-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.egov-ext-quick-btn.is-on {
+  background: #e2eef3;
+  color: #195872;
+}
+
+.egov-ext-quick-btn.is-on:hover {
+  background: #d1e4ec;
+}
+
+.egov-ext-quick-btn.is-on .egov-ext-quick-dot {
+  background: #195872;
+  border-color: #195872;
+}
+
+/* 表示を整える4つと、参照元の間の仕切り */
+.egov-ext-quick-sep {
+  display: inline-block;
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: #d0d4da;
+  flex-shrink: 0;
+}
+
+/* 幅の狭い画面では、左のロゴに重ならないよう2段階で隠す
+   （隠したものはポップアップから切り替えられる）。区切りの幅は実測で決めた（2026-12-03、幅1240pxで
+   ボタンの組の左端とサイトの題字の右端の間が約70px、1150pxで約55px） */
+@media (max-width: 1239px) {
+  .egov-ext-quick-secondary {
+    display: none !important;
+  }
+}
+
+@media (max-width: 1149px) {
+  .egov-ext-quick-toggles-item {
+    display: none !important;
+  }
+}
+
+
+/* ==========================================================================
+   11. 参照元の逆引き（Back References）
+   ========================================================================== */
+
+/* 印は行の末尾に足し、行の左の余白へ出す。字の流れの外に置くので、等幅の縦の揃いを崩さない */
+.egov-ext-backref-host {
+  position: relative;
+}
+
+.egov-ext-backref-btn {
+  /* 外枠は透明で、本文の行と同じ字の大きさ・行の高さを継ぐ。高さを 1lh（＝本文の1行ぶん）にし、
+     中の札を上下の中ほどに置く（文字サイズ・行間の設定を変えても1行目にそろう） */
+  position: absolute;
+  right: 100%;
+  top: 0;
+  height: 1lh;
+  margin: 0 4px 0 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  font: inherit;
+  line-height: inherit;
+  text-indent: 0;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.egov-ext-backref-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 16px;
+  padding: 0 3px;
+  border: 1px solid #c9e4e0;
+  border-radius: 8px;
+  background-color: #f0f8f7;
+  color: #3f7d76;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+  box-sizing: border-box;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.egov-ext-backref-btn:hover .egov-ext-backref-pill,
+.egov-ext-backref-btn:focus-visible .egov-ext-backref-pill {
+  background-color: #dff1ee;
+  border-color: #8fc9c1;
+  color: var(--egov-local-ref-color, #0f766e);
+}
+
+.egov-ext-backref-btn:focus-visible {
+  outline: none;
+}
+
+.egov-ext-backref-btn:focus-visible .egov-ext-backref-pill {
+  outline: 2px solid var(--egov-local-ref-color, #0f766e);
+  outline-offset: 1px;
+}
+
+.egov-ext-backref-icon {
+  font-size: 10px;
+}
+
+/* 吹き出しのバッジは例規内参照と同じ青緑 */
+.egov-ext-backref-badge {
+  background-color: var(--egov-local-ref-color, #0f766e);
+}
+
+/* 参照元の一覧 */
+.egov-ext-backref-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.egov-ext-backref-list li {
+  margin: 0 0 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.egov-ext-backref-list li:last-child {
+  margin-bottom: 0;
+}
+
+.egov-ext-backref-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid #eef2f6;
+  border-radius: 6px;
+  background-color: #f7f9fc;
+  color: #333;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.egov-ext-backref-item:hover,
+.egov-ext-backref-item:focus-visible {
+  background-color: #edf6f5;
+  border-color: #c3e2de;
+  outline: none;
+}
+
+.egov-ext-backref-path {
+  font-weight: 700;
+  color: #1a1a1a;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.egov-ext-backref-snippet {
+  color: #555;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.egov-ext-backref-snippet mark {
+  background-color: #fff3c4;
+  color: #1a1a1a;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+
+/* 印刷では印を出さない（印刷用レイアウトの設定に関わらず） */
+@media print {
+  .egov-ext-backref-btn,
+  #egov-ext-quick-toggles {
+    display: none !important;
+  }
+}
