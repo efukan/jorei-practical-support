@@ -1986,6 +1986,37 @@ a.egov-ext-related-reiki-link:focus {
   border-radius: 2px;
 }
 
+/* 参照元の一覧と、その横に出す参照元の条文。横の条文は一覧より手前に出す */
+.egov-ext-popup--backref { z-index: 9999; }
+.egov-ext-popup--backref-preview {
+  z-index: 10001;
+  max-width: 460px;
+  width: 460px;
+}
+
+/* 横に置く吹き出しには矢印を付けない */
+.egov-ext-popup[data-placement="side"]::before,
+.egov-ext-popup[data-placement="side"]::after {
+  display: none;
+}
+
+.egov-ext-popup--backref-preview .egov-ext-popup__scroll {
+  max-height: min(420px, calc(100vh - 40px));
+}
+
+/* 参照元の条・項・号の行（例規内参照の吹き出しの「引用された項・号」と同じ形） */
+.egov-ext-popup--backref-preview .egov-ext-backref-preview-target {
+  background-color: rgba(15, 118, 110, 0.07);
+  box-shadow: inset 3px 0 0 var(--egov-local-ref-color, #0f766e);
+  border-radius: 2px;
+}
+
+/* 参照している語。一覧の抜き出しと同じ色 */
+.egov-ext-popup--backref-preview .egov-ext-backref-preview-ref {
+  background-color: #fff3c4;
+  border-radius: 2px;
+}
+
 /* 印刷では印を出さない（印刷用レイアウトの設定に関わらず） */
 @media print {
   .egov-ext-backref-btn,

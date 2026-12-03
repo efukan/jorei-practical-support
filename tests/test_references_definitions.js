@@ -746,6 +746,23 @@ async function main() {
     assert(snippet.textContent.startsWith('利用者は、前条の許可'), snippet.textContent);
   });
 
+  await runTest('一覧の行の横に、参照元を含む条の全文を出す（参照元の項に印、参照している語を色付き、id は消す）', () => {
+    const content = br.ext._backrefInternals.buildBackrefList(badgeOf('hL20:::2:3'));
+    const items = Array.from(content.querySelectorAll('.egov-ext-backref-item'));
+    // 3件目は第４条第１項の「前条」
+    const entry = br.ext._backrefInternals.entryByItem.get(items[2]);
+    const preview = br.ext._backrefInternals.buildSourcePreview(entry);
+    assert(preview.querySelector('.egov-ext-reference-title').textContent.startsWith('第４条第１項'));
+    assert(preview.querySelector('.egov-ext-popup-jump-btn'), '「ジャンプ」ボタンがある');
+    const rows = preview.querySelectorAll('.egov-ext-backref-preview-body > *');
+    assert.strictEqual(rows.length, 2, '第４条の本文の2行（見出し「（使用料）」は除く）');
+    const target = preview.querySelectorAll('.egov-ext-backref-preview-target');
+    assert.strictEqual(target.length, 1);
+    assert(target[0].textContent.includes('前条の許可'), '参照元の項に印');
+    assert.strictEqual(preview.querySelector('.egov-ext-backref-preview-ref').textContent, '前条');
+    assert.strictEqual(preview.querySelectorAll('[id]').length, 0);
+  });
+
   await runTest('印は行の末尾に足し、行のテキストの頭（「第１条」）を変えない', () => {
     const line = brLine('hL20:::2:1');
     assert(line.lastElementChild.classList.contains('egov-ext-backref-btn'));

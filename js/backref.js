@@ -4,6 +4,7 @@
  * 当該例規の中の参照元（逆引き）。
  * 条・項・号の行の左の余白に「↩3」のような印を出し、その条・項・号をこの例規のどこが参照しているかを示す。
  * 印にマウスを乗せる（押す・キーボードで選ぶ）と参照元の一覧（参照元の条項と、参照している文の前後）が出て、
+ * 一覧の行にマウスを乗せる（キーボードで選ぶ）と、参照元を含む条の全文を一覧の横に出す（移動しなくても読める）。
  * 一覧の行を押すとそこへ移動する（右下の「↩ 第◯条へ戻る」で読んでいた位置へ戻れる）。
  * 設定「参照元の逆引き」（backref）でオン・オフする。
  *
@@ -39,9 +40,20 @@ window.egovExt = window.egovExt || {};
    */
   const entriesByButton = new WeakMap();
 
-  /** 吹き出しの要素とホバー意図 */
+  /** 吹き出しの要素とホバー意図（参照元の一覧と、その横に出す参照元の条文） */
   ext.backrefTooltipEl = null;
+  ext.backrefPreviewEl = null;
   let hoverIntent = null;
+  let previewIntent = null;
+
+  /** 一覧の行（button）ごとの参照元（横に出す条文の材料） */
+  const entryByItem = new WeakMap();
+
+  /** 参照の印（例規内参照の span と、解決済みの条例DBのリンク） */
+  const REF_SELECTOR = '.egov-ext-local-ref[data-egov-local-target], a[data-egov-local-target]';
+
+  const LIST_SELECTOR = '.egov-ext-popup--backref';
+  const PREVIEW_SELECTOR = '.egov-ext-popup--backref-preview';
 
   /**
    * 参照の行の位置から、参照元の単位（いちばん内側の条・項・号）を返す
@@ -141,7 +153,7 @@ window.egovExt = window.egovExt || {};
     if (!container || !ext.localRefState || !ext.localRefState.index || !ext.decodeLocalTargets || !ext.structureInfoFor) {
       return index;
     }
-    const refs = container.querySelectorAll('.egov-ext-local-ref[data-egov-local-target], a[data-egov-local-target]');
+    const refs = container.querySelectorAll(REF_SELECTOR);
     refs.forEach(ref => {
       if (ref.closest('.egov-ext-popup, .egov-ext-definition-sidebar, #egov-ext-toc-section')) return;
       // 条例DBのリンクで、他の法令・例規のものと判定したもの
@@ -165,7 +177,7 @@ window.egovExt = window.egovExt || {};
         if (entries.some(e => e.source === srcUnit)) return;
         if (!snippet) snippet = captureSnippet(line, ref);
         if (label === null) label = sourceLabelOf(src);
-        entries.push({ source: srcUnit, line, ref, label, snippet });
+        entries.push({ source: srcUnit, info: src, line, ref, label, snippet });
       });
     });
     return index;
@@ -231,6 +243,7 @@ window.egovExt = window.egovExt || {};
       snippet.appendChild(document.createTextNode(entry.snippet.after));
       item.appendChild(snippet);
 
+      entryByItem.set(item, entry);
       item.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -243,7 +256,120 @@ window.egovExt = window.egovExt || {};
     return content;
   }
 
+  /**
+   * 参照元を含む条の全文を、一覧の横に出す吹き出しの中身として作る。
+   * 本文の行を写し（id は消す）、参照元の条・項・号の行に印を付け、参照している語を色付きにする
+   * @param {Object} entry
+   * @returns {HTMLElement|null}
+   */
+  function buildSourcePreview(entry) {
+    const info = entry.info;
+    if (!info || !info.article || !entry.line || !entry.line.isConnected) return null;
+    const unitRows = new Set((info.item ? info.item.rows : (info.para ? info.para.rows : info.article.rows)).map(r => r.el));
+    const refIndex = Array.prototype.indexOf.call(entry.line.querySelectorAll(REF_SELECTOR), entry.ref);
+
+    const content = document.createElement('div');
+    const header = document.createElement('div');
+    header.className = 'egov-ext-reference-tooltip-header';
+    const badge = document.createElement('span');
+    badge.className = 'egov-ext-reference-badge egov-ext-backref-badge';
+    badge.textContent = '参照元';
+    header.appendChild(badge);
+    const title = document.createElement('span');
+    title.className = 'egov-ext-reference-title';
+    title.textContent = entry.label + (info.article.caption ? ' ' + info.article.caption : '');
+    header.appendChild(title);
+    if (ext.createPopupJumpButton) {
+      header.appendChild(ext.createPopupJumpButton({
+        label: 'ジャンプ',
+        title: 'この参照元の場所へ移動',
+        onJump: () => jumpToSource(entry)
+      }));
+    }
+    content.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'egov-ext-local-ref-body egov-ext-backref-preview-body';
+    const seen = new Set();
+    info.article.rows.forEach(row => {
+      // 改正経過の注記は本文ではない。条の見出しはヘッダーに出している
+      if (row.note || row.caption) return;
+      const el = row.el.closest('table') || row.el;
+      if (seen.has(el)) return;
+      seen.add(el);
+      const clone = el.cloneNode(true);
+      [clone, ...clone.querySelectorAll('[id]')].forEach(n => n.removeAttribute('id'));
+      clone.classList.remove(HOST_CLASS);
+      if (unitRows.has(row.el)) clone.classList.add('egov-ext-backref-preview-target');
+      if (row.el === entry.line && refIndex >= 0) {
+        const ref = clone.querySelectorAll(REF_SELECTOR)[refIndex];
+        if (ref) ref.classList.add('egov-ext-backref-preview-ref');
+      }
+      body.appendChild(clone);
+    });
+    content.appendChild(body);
+    if (ext.formatInlinePreview) ext.formatInlinePreview(content);
+    return content;
+  }
+
+  /**
+   * 吹き出しを一覧の横（右、入らなければ左）に置き、縦は一覧の行に合わせる
+   * @param {HTMLElement} el - 横に出す吹き出し
+   * @param {HTMLElement} item - 一覧の行
+   */
+  function positionBeside(el, item) {
+    const list = ext.backrefTooltipEl;
+    if (!list) return;
+    const GAP = 8;
+    const MARGIN = 10;
+    el.classList.add('measuring');
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const lr = list.getBoundingClientRect();
+    const ir = item.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    let left;
+    if (lr.right + GAP + w <= vw - MARGIN) left = lr.right + GAP;
+    else if (lr.left - GAP - w >= MARGIN) left = lr.left - GAP - w;
+    else left = Math.max(MARGIN, vw - MARGIN - w);
+    const top = Math.max(MARGIN, Math.min(ir.top - 12, vh - MARGIN - h));
+    el.dataset.placement = 'side';
+    el.style.left = `${left + window.scrollX}px`;
+    el.style.top = `${top + window.scrollY}px`;
+    el.classList.remove('measuring');
+  }
+
+  /**
+   * 一覧の行に対して、参照元の条文を横に出す
+   * @param {HTMLElement} item
+   */
+  function showSourcePreview(item) {
+    const entry = entryByItem.get(item);
+    if (!entry || !isEnabled() || !ext.backrefTooltipEl || !ext.backrefTooltipEl.classList.contains('visible')) return;
+    ext.backrefPreviewEl = ext.ensurePopupEl(ext.backrefPreviewEl, 'egov-ext-popup egov-ext-popup--backref-preview egov-ext-tooltip');
+    const el = ext.backrefPreviewEl;
+    const items = Array.from(ext.backrefTooltipEl.querySelectorAll('.egov-ext-backref-item'));
+    const key = ext.backrefTooltipEl.dataset.activeKey + ':' + items.indexOf(item);
+    if (el.dataset.activeKey === key && el.classList.contains('visible')) return;
+    const content = buildSourcePreview(entry);
+    if (!content) return;
+    el.dataset.activeKey = key;
+    const scroll = ext.setPopupContent(el, content);
+    positionBeside(el, item);
+    ext.showPopup(el);
+    // 長い条では、参照元の項・号が見える所まで送る（条の頭から近ければ送らない）
+    const target = scroll.querySelector('.egov-ext-backref-preview-target');
+    const head = scroll.querySelector('.egov-ext-reference-tooltip-header');
+    if (target) {
+      const offset = target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - (head ? head.offsetHeight : 0) - 8;
+      if (offset > 0) scroll.scrollTop += offset;
+    }
+  }
+
   function hideBackrefPopup() {
+    if (previewIntent) previewIntent.cancel();
+    else if (ext.backrefPreviewEl) ext.hidePopup(ext.backrefPreviewEl);
     if (hoverIntent) hoverIntent.cancel();
     else if (ext.backrefTooltipEl) ext.hidePopup(ext.backrefTooltipEl);
   }
@@ -259,6 +385,8 @@ window.egovExt = window.egovExt || {};
     if (ext.backrefTooltipEl.dataset.activeKey === key && ext.backrefTooltipEl.classList.contains('visible')) return;
     const content = buildBackrefList(btn);
     if (!content) return;
+    // 別の印の一覧に替わったら、横に出していた条文は閉じる
+    if (previewIntent) previewIntent.cancel();
     ext.backrefTooltipEl.dataset.activeKey = key;
     ext.setPopupContent(ext.backrefTooltipEl, content);
     ext.positionPopup(ext.backrefTooltipEl, btn.getBoundingClientRect());
@@ -277,7 +405,14 @@ window.egovExt = window.egovExt || {};
       onShow: showBackrefPopup
     });
     ext.backrefHoverIntent = hoverIntent;
+    previewIntent = ext.createHoverIntent({
+      getEl: () => ext.backrefPreviewEl,
+      onShow: showSourcePreview,
+      enterDelay: 250,
+      leaveDelay: 250
+    });
 
+    const OURS = '.' + BUTTON_CLASS + ', ' + LIST_SELECTOR + ', ' + PREVIEW_SELECTOR;
     document.body.addEventListener('mouseover', (e) => {
       if (!isEnabled()) return;
       const btn = ext.getComposedTarget(e, '.' + BUTTON_CLASS);
@@ -285,15 +420,34 @@ window.egovExt = window.egovExt || {};
         hoverIntent.enter(btn);
         return;
       }
-      if (ext.backrefTooltipEl && ext.getComposedTarget(e, '.egov-ext-popup--backref')) hoverIntent.hold();
+      if (ext.backrefPreviewEl && ext.getComposedTarget(e, PREVIEW_SELECTOR)) {
+        // 横に出した条文を読んでいる間は、一覧も条文も閉じない
+        hoverIntent.hold();
+        previewIntent.hold();
+        return;
+      }
+      if (ext.backrefTooltipEl && ext.getComposedTarget(e, LIST_SELECTOR)) {
+        hoverIntent.hold();
+        const item = ext.getComposedTarget(e, '.egov-ext-backref-item');
+        if (item) previewIntent.enter(item);
+      }
     });
     document.body.addEventListener('mouseout', (e) => {
       if (!ext.backrefTooltipEl) return;
-      const from = e.target && e.target.closest ? e.target.closest('.' + BUTTON_CLASS + ', .egov-ext-popup--backref') : null;
+      const from = e.target && e.target.closest ? e.target.closest(OURS) : null;
       if (!from) return;
       const related = e.relatedTarget;
-      const toOurs = related && related.closest && related.closest('.' + BUTTON_CLASS + ', .egov-ext-popup--backref');
-      if (!toOurs) hoverIntent.leave();
+      const toOurs = related && related.closest && related.closest(OURS);
+      if (!toOurs) {
+        hoverIntent.leave();
+        previewIntent.leave();
+        return;
+      }
+      // 一覧の行から、横の条文でも別の行でもない所（一覧の余白）へ移ったら、横の条文を閉じる
+      const fromItem = e.target.closest('.egov-ext-backref-item');
+      if (fromItem && !fromItem.contains(related) && !related.closest(PREVIEW_SELECTOR) && !related.closest('.egov-ext-backref-item')) {
+        previewIntent.leave();
+      }
     });
     // 押したとき・キーボードで選んだときは待たずに出す（タッチ操作・キーボード操作のため）
     document.body.addEventListener('click', (e) => {
@@ -305,10 +459,19 @@ window.egovExt = window.egovExt || {};
       showBackrefPopup(btn);
     });
     document.body.addEventListener('focusin', (e) => {
-      const btn = e.target && e.target.closest ? e.target.closest('.' + BUTTON_CLASS) : null;
-      if (btn && isEnabled()) {
+      if (!isEnabled() || !e.target || !e.target.closest) return;
+      const btn = e.target.closest('.' + BUTTON_CLASS);
+      if (btn) {
         hoverIntent.hold();
         showBackrefPopup(btn);
+        return;
+      }
+      // キーボードで一覧の行を選んだら、待たずに横へ条文を出す
+      const item = e.target.closest('.egov-ext-backref-item');
+      if (item) {
+        hoverIntent.hold();
+        previewIntent.hold();
+        showSourcePreview(item);
       }
     });
     document.addEventListener('keydown', (e) => {
@@ -419,6 +582,6 @@ window.egovExt = window.egovExt || {};
   };
 
   // テスト用の公開
-  ext._backrefInternals = { buildBackrefIndex, buildBackrefList, isSelfReference, anchorLineOf, BUTTON_CLASS };
+  ext._backrefInternals = { buildBackrefIndex, buildBackrefList, buildSourcePreview, showSourcePreview, isSelfReference, anchorLineOf, BUTTON_CLASS, entryByItem };
 
 })(window.egovExt);
