@@ -486,6 +486,32 @@ async function main() {
     assert(!isOpen(), 'Esc キーで閉じる');
   });
 
+  await runTest('定義語一覧の条文は開いたときに写す（下線を付ける前に一覧を作っても下線が出る）。写しに id を残さない', async () => {
+    // 全機能の掛け直しと同じ順: 定義語の抽出 → 一覧を作る → 下線を付ける（分割処理）
+    const q = await setupPage(D1_BODY, { definition: false });
+    q.ext.settings.definition = true;
+    await q.ext.extractDefinitionsAsync();
+    q.ext.updateDefinitionSidebar();
+    q.ext.enableDefinitionHighlighting();
+    for (let i = 0; i < 200 && Object.values(q.ext.activeTasks).some(Boolean); i++) {
+      await new Promise(r => setTimeout(r, 5));
+    }
+    const items = Array.from(q.doc.querySelectorAll('.egov-ext-definition-sidebar .egov-ext-sidebar-item'));
+    assert(items.length > 0, '一覧に項目がある');
+    const item = items.find(it => it.querySelector('summary').textContent.includes('利用者'));
+    assert(item, '「利用者」の項目がある');
+    item.open = true;
+    item.dispatchEvent(new q.w.Event('toggle'));
+    const content = item.querySelector('.egov-ext-sidebar-content');
+    assert(content.textContent.includes('施設を利用する者'), '定義している行を写す');
+    assert(content.querySelector('.egov-ext-item-head'), '号の見出しの整形も写る');
+    // 定義している行（「(1)　利用者　…」）には下線が1つある。一覧を作った時点で写すと 0 になっていた
+    const original = q.doc.getElementById('h:hL20:::2:2-1');
+    assert(original.querySelectorAll('.egov-definition-word').length > 0);
+    assert.strictEqual(content.querySelectorAll('.egov-definition-word').length, original.querySelectorAll('.egov-definition-word').length);
+    assert.strictEqual(q.doc.querySelectorAll('.egov-ext-definition-sidebar [id]').length, 0, '写しに id を残さない');
+  });
+
   console.log('\n--- 6. 読替表・当該各号・章スコープ・省令略称正式名称の回帰テスト ---');
 
   await runTest('「当該各号」が「次の各号」と同様に当該項の各号へ解決される', async () => {

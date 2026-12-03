@@ -1022,12 +1022,8 @@ window.egovExt = window.egovExt || {};
     const body = document.createElement('div');
     body.className = 'egov-ext-definition-tooltip-body';
 
-    const clone = def.element.cloneNode(true);
-
-    // 共通成形関数で定義ポップアップDOMをインライン化・クリーンアップ
-    ext.formatInlinePreview(clone);
-
-    body.appendChild(clone);
+    // 定義している行の写し（id を消し、共通成形関数でインライン化・クリーンアップ）
+    body.appendChild(copyDefinitionRow(def.element));
     ext.setPopupContent(ext.definitionTooltipEl, header, body);
 
     ext.positionPopup(ext.definitionTooltipEl, target.getBoundingClientRect());
@@ -1116,6 +1112,22 @@ window.egovExt = window.egovExt || {};
         closeDefinitionSidebar();
       }
     });
+  }
+
+  /**
+   * 定義語の吹き出し・定義語一覧に出す、定義している行の写し（その時点の本文の行を写す）。
+   * 写しの id は消す（本文の行と同じ id がページに2つできると、id で行を引く処理が写しを拾いうる）。
+   * 本文の行に付いた参照元の印（「↩3」）は写さない
+   * @param {HTMLElement} el - 定義している行
+   * @returns {HTMLElement}
+   */
+  function copyDefinitionRow(el) {
+    const clone = el.cloneNode(true);
+    [clone, ...clone.querySelectorAll('[id]')].forEach(n => n.removeAttribute('id'));
+    clone.querySelectorAll('.egov-ext-backref-btn').forEach(n => n.remove());
+    clone.classList.remove('egov-ext-backref-host', 'egov-ext-highlight-flash', 'egov-jump-flash');
+    ext.formatInlinePreview(clone);
+    return clone;
   }
 
   /**
@@ -1282,10 +1294,12 @@ window.egovExt = window.egovExt || {};
         
         const contentDiv = document.createElement('div');
         contentDiv.className = 'egov-ext-sidebar-content';
-        
-        const clone = def.element.cloneNode(true);
-        ext.formatInlinePreview(clone);
-        contentDiv.appendChild(clone);
+        // 条文は項目を開いたときに写す。一覧を作った時点で写すと、全機能を掛け直したときには
+        // 定義語の下線・括弧の薄字化等を付ける前（分割処理の前）の行が写り、一覧の条文から印が消えていた
+        item.addEventListener('toggle', () => {
+          if (!item.open) return;
+          contentDiv.replaceChildren(copyDefinitionRow(def.element));
+        });
         
         item.appendChild(contentDiv);
         body.appendChild(item);
