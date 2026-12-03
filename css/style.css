@@ -1993,3 +1993,25 @@ a.egov-ext-related-reiki-link:focus {
     display: none !important;
   }
 }
+
+
+/* ==========================================================================
+   12. 括弧・接続詞をオフにしたとき（印は残して色だけ消す）
+   ========================================================================== */
+
+/* 切り替えボタン等で括弧の薄字化・接続詞の色分けをオフにしたときは、本文を元に戻さず
+   印（span）を残したまま、body のクラスを外して色を消す（content.js の applyPartialToggles）。
+   薄字の色は元から body.egov-ext-dim-active のときだけ付くので、ここでは虹色カッコと接続詞の色を消す。
+   接続詞は「括弧の中の接続詞」の規則（body.egov-ext-dim-active .egov-ext-dimmed-text .egov-conjunction-…）
+   より強くするため、クラスを重ねて詳細度を上げている */
+body:not(.egov-ext-dim-active) .egov-ext-bracket.egov-ext-bracket {
+  color: inherit !important;
+  background-color: transparent !important;
+  font-weight: inherit !important;
+}
+
+body:not(.egov-ext-conjunction-active) .egov-conjunction.egov-conjunction.egov-conjunction {
+  color: inherit !important;
+  font-weight: inherit !important;
+  text-decoration: none !important;
+}

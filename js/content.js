@@ -54,6 +54,14 @@ window.egovExt = window.egovExt || {};
   let lastAppliedFirstLine = null;
   let handleRunId = 0;
 
+  /**
+   * 今の本文に、括弧の薄字化・接続詞の色分けの印（span）を付けたか。
+   * 切り替えボタン等でこれらをオフにしたときは印を残して色だけ消す（body のクラスを外す）ので、
+   * オンに戻すときは、印があればクラスを付け直すだけでよい（本文を元に戻して全機能を掛け直さない）。
+   * 本文を元に戻したら（forceReset）付け直すまで false。
+   */
+  const renderApplied = { dim: false, conjunction: false };
+
   /** 本文コンテナの最初の行（条例DBの行の器）。 */
   function firstLawLine(container) {
     return container ? container.querySelector('div[id^="l"], div[id^="h:"]') : null;
@@ -322,6 +330,8 @@ window.egovExt = window.egovExt || {};
     }
 
     if (forceReset) {
+      renderApplied.dim = false;
+      renderApplied.conjunction = false;
       try {
         if (ext.disableIndentConversion) ext.disableIndentConversion();
         if (ext.restoreAllOriginalHTML) ext.restoreAllOriginalHTML();
@@ -348,6 +358,12 @@ window.egovExt = window.egovExt || {};
         ext.reconnectDOMObserver();
       }
       return;
+    }
+
+    // 本文が描き替わった（別の例規・同じ例規の描き直し）ら、前の本文に付けた印の記録は使えない
+    if (container !== lastAppliedBody || firstLawLine(container) !== lastAppliedFirstLine) {
+      renderApplied.dim = false;
+      renderApplied.conjunction = false;
     }
 
     // 非同期チャンク処理中に MutationObserver が再接続された際、自身のDOM変更で再発火して
@@ -418,15 +434,21 @@ window.egovExt = window.egovExt || {};
     if (ext.settings.dim && ext.enableDimParentheses) {
       try {
         ext.enableDimParentheses();
+        renderApplied.dim = true;
       } catch (e) {
         console.error("egov-ext: Error enabling dim parentheses:", e);
       }
     }
 
+    // オフの機能の色は消しておく（オフに切り替えたときに残した印が、本文に残っていることがある）
+    if (!ext.settings.dim) document.body.classList.remove('egov-ext-dim-active');
+    if (!ext.settings.conjunction) document.body.classList.remove('egov-ext-conjunction-active');
+
     // 接続詞の色分け（並びに/及び、又は/若しくは）
     if (ext.settings.conjunction && ext.enableConjunctionHighlight) {
       try {
         ext.enableConjunctionHighlight();
+        renderApplied.conjunction = true;
       } catch (e) {
         console.error("egov-ext: Error enabling conjunction highlight:", e);
       }
@@ -509,6 +531,61 @@ window.egovExt = window.egovExt || {};
 
   const READING_ENV_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily']);
   const STYLE_ONLY_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily', 'highlightControl', 'printLayout', 'definitionColor']);
+  /** 本文を元に戻さず、その機能の分だけ付け外しできる設定（applyPartialToggles） */
+  const PARTIAL_KEYS = new Set(['dim', 'conjunction', 'definition', 'backref', 'quickToggle']);
+
+  /**
+   * 括弧・接続詞・定義語・参照元・切り替えボタンの切り替えを、本文を元に戻さずに反映する。
+   *
+   * 以前はどれを切り替えても、本文を元の HTML に戻して全機能（構造索引・横書き変換・参照の検出・
+   * 定義語の抽出…）を掛け直していたため、長い例規では1回の切り替えに数秒かかり、その間は表示が崩れていた。
+   * - 括弧・接続詞: オフでは印（span）を残し、色だけ消す（body のクラスを外す。CSS で色を付けない）。
+   *   オンに戻すときは印があればクラスを付け直す。印が無い（読み込んだときにオフだった）ときは掛け直す
+   *   （印を付ける順が本来と変わり、括弧・接続詞・定義語の入れ子が変わるのを避けるため）。
+   * - 定義語: オフでは印を外す（抽出結果は残す）。オンでは残した抽出結果で印を付け直す。
+   *   抽出結果が無い（読み込んだときにオフだった）ときは掛け直す。
+   * - 参照元・切り替えボタン: それぞれ付け外しする。
+   * 分割処理が進行中（読み込みの直後など）のときは、途中の状態に重ねないよう掛け直す。
+   * @param {string[]} changedKeys
+   * @returns {boolean} 反映できたら true（false なら呼び出し側が全機能を掛け直す）
+   */
+  function applyPartialToggles(changedKeys) {
+    if (!ext.checkIfLawPage() || !ext.getLawBody() || lastAppliedBody !== ext.getLawBody()) return false;
+    if (Object.values(ext.activeTasks).some(Boolean)) return false;
+    const changed = new Set(changedKeys);
+    const s = ext.settings;
+    // オンに戻すのに掛け直しが要るものが1つでもあれば、ここでは何もしない
+    if (changed.has('dim') && s.dim && !renderApplied.dim) return false;
+    if (changed.has('conjunction') && s.conjunction && !renderApplied.conjunction) return false;
+    if (changed.has('definition') && s.definition && !(ext.definitionMap && ext.definitionMap.size > 0)) return false;
+
+    if (changed.has('dim')) {
+      document.body.classList.toggle('egov-ext-dim-active', !!s.dim);
+    }
+    if (changed.has('conjunction')) {
+      document.body.classList.toggle('egov-ext-conjunction-active', !!s.conjunction);
+    }
+    if (changed.has('definition')) {
+      if (s.definition) {
+        // 参照元の印（行の末尾）は定義語の前後の字の判定に入らないよう外しておき、あとで付け直す
+        if (ext.removeBackrefs) ext.removeBackrefs();
+        ext.enableDefinitionHighlighting();
+        if (s.backref && s.popup && ext.enableBackrefs) ext.enableBackrefs();
+      } else if (ext.hideDefinitionHighlighting) {
+        ext.hideDefinitionHighlighting();
+      }
+    }
+    if (changed.has('backref') && !changed.has('definition')) {
+      if (s.backref && s.popup) {
+        if (ext.enableBackrefs) ext.enableBackrefs();
+      } else if (ext.disableBackrefs) {
+        ext.disableBackrefs();
+      }
+    }
+    // 切り替えボタンの見た目（オン・オフ）を今の設定に合わせる（quickToggle がオフなら取り除く）
+    if (ext.setupQuickToggles) ext.setupQuickToggles();
+    return true;
+  }
 
   /**
    * ポップアップ・詳細設定・他タブ同期からの設定変更を反映する共通ハンドラ。
@@ -533,10 +610,12 @@ window.egovExt = window.egovExt || {};
     const wasGlobal = !!prevSettings.global;
     const readingEnvChanged = changedKeys.some((key) => READING_ENV_KEYS.has(key));
     const onlyStyleChanged = wasGlobal && !!nextSettings.global && changedKeys.every((key) => STYLE_ONLY_KEYS.has(key));
+    const partialOnly = wasGlobal && !!nextSettings.global && !onlyStyleChanged &&
+      changedKeys.every((key) => STYLE_ONLY_KEYS.has(key) || PARTIAL_KEYS.has(key));
 
     ext.settings = nextSettings;
 
-    if (onlyStyleChanged) {
+    if (onlyStyleChanged || partialOnly) {
       if (ext.applyReadingEnv) {
         ext.applyReadingEnv(ext.settings);
       }
@@ -556,7 +635,8 @@ window.egovExt = window.egovExt || {};
           ext.setupScrollspy();
         }
       }
-      return;
+      if (onlyStyleChanged) return;
+      if (applyPartialToggles(changedKeys.filter((key) => PARTIAL_KEYS.has(key)))) return;
     }
 
     applySettings();

@@ -70,6 +70,47 @@ async function setupPage(bodyHtml, settings = {}) {
   return { w, doc: w.document, ext };
 }
 
+/**
+ * content.js（オーケストレーター）まで読み込み、ページを開いたときと同じ流れで全機能を適用したページを作る。
+ * 設定の変更は、ポップアップ・切り替えボタンと同じく SETTINGS_CHANGED のメッセージで渡せる（send）。
+ * @param {string} bodyHtml
+ */
+async function setupFullPage(bodyHtml) {
+  const html = `<!DOCTYPE html><html><body>
+    <div class="reiki-detail"><div class="columns"><div id="content" class="column">${bodyHtml}</div></div></div>
+  </body></html>`;
+  const dom = new JSDOM(html, {
+    url: 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-000000-00000000',
+    pretendToBeVisual: true,
+    runScripts: 'outside-only'
+  });
+  const w = dom.window;
+  const listeners = [];
+  w.chrome = {
+    storage: { sync: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } },
+    runtime: { onMessage: { addListener(fn) { listeners.push(fn); } } }
+  };
+  w.fetch = async () => ({ ok: false, status: 599, json: async () => ({}), text: async () => '' });
+  w.requestIdleCallback = undefined;
+  manifest.content_scripts[0].js.forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  const ext = w.egovExt;
+  const idle = async () => {
+    for (let i = 0; i < 400; i++) {
+      await new Promise(r => setTimeout(r, 5));
+      if (!Object.values(ext.activeTasks).some(Boolean) && i > 20) {
+        await new Promise(r => setTimeout(r, 20));
+        if (!Object.values(ext.activeTasks).some(Boolean)) return;
+      }
+    }
+  };
+  await idle();
+  const send = async (patch) => {
+    listeners.forEach(fn => fn({ type: 'SETTINGS_CHANGED', settings: Object.assign({}, ext.settings, patch) }));
+    await idle();
+  };
+  return { w, doc: w.document, ext, send, idle };
+}
+
 /** 本文中の参照印（span.egov-ext-local-ref）の 文言→参照先ラベル の一覧。 */
 function localRefs(doc, root) {
   return Array.from((root || doc).querySelectorAll('.egov-ext-local-ref')).map(el => [el.textContent, el.dataset.egovLocalLabel]);
@@ -785,6 +826,71 @@ async function main() {
     other.dispatchEvent(ev);
     assert.strictEqual(q.doc.activeElement, other, 'ほかの入力欄では横取りしない');
     assert.strictEqual(ev.defaultPrevented, false);
+  });
+
+  console.log('\n--- 切り替えの高速化（本文を元に戻さずに付け外し） ---');
+
+  await runTest('括弧・接続詞のオフは印を残して色だけ消し、オンは色を戻す（本文を元に戻さない）', async () => {
+    const f = await setupFullPage(D1_BODY + d1('hL20:::2:9', '<b>第９条</b>　町長及び委員会は、前条の規定（第１項を除く。）により、報告又は資料の提出を求めることができる。'));
+    const body = f.ext.getLawBody();
+    assert(body.querySelector('.egov-ext-dimmed-text') && body.querySelector('.egov-conjunction'), '初めは印が付いている');
+    let restored = 0;
+    const origRestore = f.ext.restoreAllOriginalHTML;
+    f.ext.restoreAllOriginalHTML = function() { restored++; return origRestore.apply(this, arguments); };
+    const before = body.innerHTML;
+
+    await f.send({ dim: false });
+    assert(!f.doc.body.classList.contains('egov-ext-dim-active'), '括弧の色を消す');
+    await f.send({ conjunction: false });
+    assert(!f.doc.body.classList.contains('egov-ext-conjunction-active'), '接続詞の色を消す');
+    assert.strictEqual(body.innerHTML, before, '本文の印はそのまま');
+    await f.send({ dim: true, conjunction: true });
+    assert(f.doc.body.classList.contains('egov-ext-dim-active'));
+    assert(f.doc.body.classList.contains('egov-ext-conjunction-active'));
+    assert.strictEqual(body.innerHTML, before);
+    assert.strictEqual(restored, 0, '本文を元に戻して掛け直していない');
+  });
+
+  await runTest('定義語のオフは印を外し、オンは抽出結果を使って付け直す（本文は元と同じになる）', async () => {
+    const f = await setupFullPage(D1_BODY);
+    const body = f.ext.getLawBody();
+    const strip = (h) => h.replace(/ data-egov-backref-key="\d+"/g, '');
+    const before = strip(body.innerHTML);
+    const count = body.querySelectorAll('.egov-definition-word').length;
+    assert(count > 0);
+    let extracted = 0;
+    const origExtract = f.ext.extractDefinitionsAsync;
+    f.ext.extractDefinitionsAsync = function() { extracted++; return origExtract.apply(this, arguments); };
+
+    await f.send({ definition: false });
+    assert.strictEqual(body.querySelectorAll('.egov-definition-word').length, 0, '印を外す');
+    assert(body.querySelector('.egov-ext-local-ref'), '例規内参照の印は残る');
+    await f.send({ definition: true });
+    assert.strictEqual(body.querySelectorAll('.egov-definition-word').length, count, '同じ数の印を付け直す');
+    assert.strictEqual(strip(body.innerHTML), before, '本文は最初と同じ');
+    assert.strictEqual(extracted, 0, '定義語を抽出し直していない');
+  });
+
+  await runTest('参照元・切り替えボタンも付け外しだけで反映する', async () => {
+    const f = await setupFullPage(D1_BODY);
+    const body = f.ext.getLawBody();
+    const n = body.querySelectorAll('.egov-ext-backref-btn').length;
+    assert(n > 0);
+    await f.send({ backref: false });
+    assert.strictEqual(body.querySelectorAll('.egov-ext-backref-btn').length, 0);
+    await f.send({ backref: true });
+    assert.strictEqual(body.querySelectorAll('.egov-ext-backref-btn').length, n);
+  });
+
+  await runTest('読み込んだときにオフだった括弧をオンにするときは、全機能を掛け直して付ける', async () => {
+    const f = await setupFullPage(D1_BODY + d1('hL20:::2:9', '<b>第９条</b>　町長は、前条の規定（第１項を除く。）により、報告を求めることができる。'));
+    await f.send({ dim: false, horizontal: false });
+    await f.send({ horizontal: true });  // 全機能の掛け直し（括弧はオフのまま）で印が無くなる
+    const body = f.ext.getLawBody();
+    assert.strictEqual(body.querySelectorAll('.egov-ext-dimmed-text').length, 0);
+    await f.send({ dim: true });
+    assert(body.querySelectorAll('.egov-ext-dimmed-text').length > 0, '括弧の印が付く');
+    assert(f.doc.body.classList.contains('egov-ext-dim-active'));
   });
 
   console.log(`\n======================================================`);

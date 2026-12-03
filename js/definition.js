@@ -961,6 +961,38 @@ window.egovExt = window.egovExt || {};
     }
   };
 
+  /**
+   * 定義語の印（span.egov-definition-word）だけを外す。抽出結果（definitionMap）は残すので、
+   * オンに戻すときは enableDefinitionHighlighting で印を付け直すだけでよい
+   * （切り替えボタン等で、本文を元に戻して全機能を掛け直さずに済ませる。content.js の applyPartialToggles）。
+   * 印の中に入っている要素（検索語の span.query 等）は残す。
+   */
+  ext.hideDefinitionHighlighting = function() {
+    ext.cancelTask('definitionHighlight');
+    const wasObserving = !!ext.globalDOMObserver;
+    if (wasObserving) ext.globalDOMObserver.disconnect();
+    try {
+      const parents = new Set();
+      document.querySelectorAll('.egov-definition-word').forEach(span => {
+        // 吹き出し・定義語一覧の写しは、閉じる・作り直すときに消えるので触らない
+        if (span.closest('.egov-ext-popup, .egov-ext-definition-sidebar')) return;
+        const parent = span.parentNode;
+        if (!parent) return;
+        while (span.firstChild) parent.insertBefore(span.firstChild, span);
+        parent.removeChild(span);
+        parents.add(parent);
+      });
+      parents.forEach(p => p.normalize());
+    } finally {
+      if (wasObserving && ext.reconnectDOMObserver) ext.reconnectDOMObserver();
+    }
+    if (ext.definitionHoverIntent) ext.definitionHoverIntent.cancel();
+    else if (ext.definitionTooltipEl) ext.hidePopup(ext.definitionTooltipEl);
+    ext.updateStatusBadge(0);
+    document.body.classList.remove('egov-ext-sidebar-open');
+    if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
+  };
+
   ext.disableDefinitionHighlighting = function() {
     ext.cancelTask('definitionHighlight');
     if (ext.restoreAllOriginalHTML) {
