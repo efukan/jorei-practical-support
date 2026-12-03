@@ -614,6 +614,13 @@ async function check(name, fn) {
 }
 
 async function runAllChecks() {
+  // content.js の初回の適用（ページを開いたときの処理）は、準備の途中でブラウザに手番を返すので、
+  // 終わるまで待ってから各機能を直接呼んで確かめる（途中の状態に重ねない）
+  for (let i = 0; i < 400; i++) {
+    await new Promise(r => setTimeout(r, 5));
+    if (i > 20 && !Object.values(ext.activeTasks).some(Boolean)) break;
+  }
+
   console.log('\n--- 2. ユーティリティ & 設定状態 ---');
   await check('ext.settings の20キー網羅（16機能トグル/セレクト＋定義語カラー＋読書環境3設定）', () => {
     const keys = Object.keys(ext.settings);

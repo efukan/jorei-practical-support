@@ -111,6 +111,70 @@ async function setupFullPage(bodyHtml) {
   return { w, doc: w.document, ext, send, idle };
 }
 
+/**
+ * collectLeafBlocks の以前の書き方（候補ごとに closest() で祖先をさかのぼる）。
+ * 速い書き方に変えたあとも、集める要素とその順が同じであることを確かめるための参照実装。
+ */
+  function referenceCollectLeafBlocks(ext, document, container, options = {}) {
+    if (!container) return [];
+
+    const {
+      includeInlineAsCandidate = false,
+      excludedSelector = null,
+      isPartialTarget = false
+    } = options;
+
+    const candidateSelector = includeInlineAsCandidate
+      ? 'div, p, h1, h2, h3, h4, h5, h6, li, td, th, span, a'
+      : ext.BLOCK_SELECTOR;
+
+    let candidates = [];
+    if (container.matches && container.matches(candidateSelector)) {
+      candidates.push(container);
+    }
+    const queryMatches = ext.deepQuerySelectorAll(container, candidateSelector);
+    candidates = candidates.concat(Array.from(queryMatches));
+
+    const titlebar = document.getElementById('titlebar');
+    // 吹き出しの中身そのものを対象にした呼び出し（表記の変換）では、吹き出しの中を除外しない
+    const containerInPopup = !!(container.closest && container.closest('.egov-ext-popup'));
+
+    return candidates.filter(el => {
+      // 拡張機能自作UI内の要素は除外
+      if (el.closest && (
+        el.closest('.egov-ext-header-container') ||
+        el.closest('#egov-ext-status-badge') ||
+        (!containerInPopup && el.closest('.egov-ext-popup'))
+      )) {
+        return false;
+      }
+
+      // タイトルバー内の要素は除外
+      if (titlebar && (titlebar === el || titlebar.contains(el))) {
+        return false;
+      }
+
+      // 部分適用（ポップアップ内など）でない場合、目次・サイドバー内の要素を除外
+      if (!isPartialTarget && ext.deepClosest(el, '.sidebar, #sidebar, .toc')) {
+        return false;
+      }
+
+      // 見出しやキャプション等の特定セレクタが指定されている場合の除外
+      if (excludedSelector) {
+        if (el.matches && el.matches(excludedSelector)) return false;
+        if (ext.deepClosest(el, excludedSelector)) return false;
+      }
+
+      // アイコンフォント（Material Icons等）やコードブロック要素自体の除外
+      if (el.matches && el.matches('.material-icons, [class*="material-icons"], svg, code, pre, script, style')) {
+        return false;
+      }
+
+      // 末端（leaf）判定: 子要素・子孫にブロック要素が存在しないこと（ネイティブによる高速早期打ち切り）
+      return el.querySelector(ext.BLOCK_SELECTOR) === null;
+    });
+  }
+
 /** 本文中の参照印（span.egov-ext-local-ref）の 文言→参照先ラベル の一覧。 */
 function localRefs(doc, root) {
   return Array.from((root || doc).querySelectorAll('.egov-ext-local-ref')).map(el => [el.textContent, el.dataset.egovLocalLabel]);
@@ -893,6 +957,56 @@ async function main() {
   });
 
   console.log('\n--- 分割処理の割り当て (utils.js の runTaskInChunks) ---');
+
+  await runTest('collectLeafBlocks の速い書き方は、以前の書き方と同じ要素を同じ順で集める', async () => {
+    const q = await setupPage(D1_BODY + '<div class="toc"><div>目次の行</div></div><div class="ArticleCaption"><p>見出し</p></div><div><span class="material-icons">file_download</span></div>');
+    const doc = q.doc;
+    doc.body.insertAdjacentHTML('beforeend', '<div id="titlebar"><div>題名</div></div><div class="egov-ext-popup"><div>吹き出し</div><p><span>中</span></p></div><div class="egov-ext-header-container"><div>バッジ</div></div>');
+    const body = q.ext.getLawBody();
+    const pop = doc.querySelector('.egov-ext-popup');
+    const cases = [
+      [body, {}],
+      [body, { excludedSelector: '[class*="ArticleCaption"], div[id^="h:hL10"]' }],
+      [body, { includeInlineAsCandidate: true, isPartialTarget: true }],
+      [doc.body, { excludedSelector: '[class*="Caption"]' }],
+      [doc.body, { includeInlineAsCandidate: true }],
+      [pop, { includeInlineAsCandidate: true, isPartialTarget: true }],
+      [doc.querySelector('.toc'), {}]
+    ];
+    cases.forEach(([container, options], i) => {
+      const fast = q.ext.collectLeafBlocks(container, options);
+      const ref = referenceCollectLeafBlocks(q.ext, doc, container, options);
+      assert(fast.length === ref.length && fast.every((el, k) => el === ref[k]), `case ${i}: ${fast.length} / ${ref.length}`);
+    });
+  });
+
+  await runTest('列を止めている間は分割処理の続きを待たせ、離すと再開する（最初のチャンクはその場で処理）', async () => {
+    const q = await setupPage(D1_BODY);
+    const order = [];
+    const owner = {};
+    q.ext.holdTaskQueue(owner);
+    q.ext.runTaskInChunks('testHold', Array.from({ length: 300 }, (_, i) => i), (x) => order.push(x), 100);
+    assert.strictEqual(order.length, 100, '最初のチャンクはその場で処理する');
+    await new Promise(r => setTimeout(r, 50));
+    assert.strictEqual(order.length, 100, '止めている間は続きを処理しない');
+    q.ext.releaseTaskQueue({});
+    await new Promise(r => setTimeout(r, 30));
+    assert.strictEqual(order.length, 100, '持ち主でない人は離せない');
+    q.ext.releaseTaskQueue(owner);
+    for (let i = 0; i < 100 && order.length < 300; i++) await new Promise(r => setTimeout(r, 5));
+    assert.strictEqual(order.length, 300, '離すと続きを処理する');
+  });
+
+  await runTest('参照元の印を付けるときに Range を作らない（Range が残ると本文の書き換えが遅くなる）', async () => {
+    const q = await setupPage(D1_BODY);
+    let ranges = 0;
+    const orig = q.doc.createRange.bind(q.doc);
+    q.doc.createRange = () => { ranges++; return orig(); };
+    q.ext.enableBackrefs();
+    for (let i = 0; i < 200 && Object.values(q.ext.activeTasks).some(Boolean); i++) await new Promise(r => setTimeout(r, 5));
+    assert(q.doc.querySelectorAll('.egov-ext-backref-btn').length > 0);
+    assert.strictEqual(ranges, 0);
+  });
 
   await runTest('暇な時間が残っている間は続けて処理し、タスクは呼んだ順に1つずつ終える', async () => {
     const q = await setupPage(D1_BODY);

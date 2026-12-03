@@ -273,6 +273,62 @@ window.egovExt = window.egovExt || {};
   /** requestIdleCallback の無い環境で、setTimeout 1回あたりに続けて処理してよい時間（ms） */
   const TIMEOUT_BUDGET_MS = 10;
 
+  /**
+   * 列を止めている持ち主（null なら止めていない）。
+   *
+   * content.js の handleDynamicContent は、全機能の準備（各機能が処理する行を集めて列に入れる・
+   * 本文全体を先に読む）を続けて行うと、長い例規で約0.3秒画面が止まる。準備の途中でブラウザに手番を返すが、
+   * その間に分割処理の続きが走ると、後の機能の準備が読む本文が以前と変わり、結果が変わってしまう。
+   * そこで準備の間は列を止め、続き（requestIdleCallback 等で待っている分）は止めた人が離すまで待たせる。
+   * 列に入れたときにその場で始まる最初のチャンクは、以前と同じくその場で処理する。
+   * @type {Object|null}
+   */
+  let queueHolder = null;
+  /** 列が止まっている間に来た続き */
+  const heldContinuations = [];
+
+  /**
+   * 列を止める（持ち主を渡す。後から止めた人が持ち主になる）
+   * @param {Object} owner
+   */
+  ext.holdTaskQueue = function(owner) {
+    queueHolder = owner;
+  };
+
+  /**
+   * 列を離し、待たせていた続きを再開する（持ち主でなければ何もしない）
+   * @param {Object} owner
+   */
+  ext.releaseTaskQueue = function(owner) {
+    if (queueHolder !== owner) return;
+    queueHolder = null;
+    const pending = heldContinuations.splice(0);
+    pending.forEach(fn => scheduleContinuation(fn));
+  };
+
+  /**
+   * 分割処理の続きを、ブラウザの暇な時間に回す（列が止まっていれば離されるまで待たせる）
+   * @param {Function} runNextChunk
+   */
+  function scheduleContinuation(runNextChunk) {
+    const run = (deadline) => {
+      if (queueHolder !== null) {
+        heldContinuations.push(runNextChunk);
+        return;
+      }
+      runNextChunk(deadline);
+    };
+    if (window.requestIdleCallback) {
+      // 描画やスクロールが続いて暇にならないページでも止まらないよう、上限を設ける
+      window.requestIdleCallback(run, { timeout: 1000 });
+    } else {
+      setTimeout(() => {
+        const start = Date.now();
+        run({ didTimeout: false, timeRemaining: () => Math.max(0, start + TIMEOUT_BUDGET_MS - Date.now()) });
+      }, 0);
+    }
+  }
+
   function startNextPendingTask(deadline) {
     if (runningTask || pendingTasks.length === 0) return;
     runningTask = pendingTasks.shift();
@@ -358,15 +414,7 @@ window.egovExt = window.egovExt || {};
       }
 
       if (index < items.length && !state.cancelled) {
-        if (window.requestIdleCallback) {
-          // 描画やスクロールが続いて暇にならないページでも止まらないよう、上限を設ける
-          window.requestIdleCallback(runNextChunk, { timeout: 1000 });
-        } else {
-          setTimeout(() => {
-            const start = Date.now();
-            runNextChunk({ didTimeout: false, timeRemaining: () => Math.max(0, start + TIMEOUT_BUDGET_MS - Date.now()) });
-          }, 0);
-        }
+        scheduleContinuation(runNextChunk);
       } else {
         finish(deadline);
       }
@@ -1308,16 +1356,20 @@ window.egovExt = window.egovExt || {};
       ? 'div, p, h1, h2, h3, h4, h5, h6, li, td, th, span, a'
       : ext.BLOCK_SELECTOR;
 
+    const titlebar = document.getElementById('titlebar');
+    // 吹き出しの中身そのものを対象にした呼び出し（表記の変換）では、吹き出しの中を除外しない
+    const containerInPopup = !!(container.closest && container.closest('.egov-ext-popup'));
+
+    if (!ext.hasShadowRoots) {
+      return collectLeafBlocksFast(container, candidateSelector, excludedSelector, isPartialTarget, titlebar, containerInPopup);
+    }
+
     let candidates = [];
     if (container.matches && container.matches(candidateSelector)) {
       candidates.push(container);
     }
     const queryMatches = ext.deepQuerySelectorAll(container, candidateSelector);
     candidates = candidates.concat(Array.from(queryMatches));
-
-    const titlebar = document.getElementById('titlebar');
-    // 吹き出しの中身そのものを対象にした呼び出し（表記の変換）では、吹き出しの中を除外しない
-    const containerInPopup = !!(container.closest && container.closest('.egov-ext-popup'));
 
     return candidates.filter(el => {
       // 拡張機能自作UI内の要素は除外
@@ -1346,7 +1398,7 @@ window.egovExt = window.egovExt || {};
       }
 
       // アイコンフォント（Material Icons等）やコードブロック要素自体の除外
-      if (el.matches && el.matches('.material-icons, [class*="material-icons"], svg, code, pre, script, style')) {
+      if (el.matches && el.matches(LEAF_ICON_SELECTOR)) {
         return false;
       }
 
@@ -1354,6 +1406,63 @@ window.egovExt = window.egovExt || {};
       return el.querySelector(ext.BLOCK_SELECTOR) === null;
     });
   };
+
+  /** 末端ブロックの候補から外す要素（アイコンフォント・コード等） */
+  const LEAF_ICON_SELECTOR = '.material-icons, [class*="material-icons"], svg, code, pre, script, style';
+
+  /*
+   * collectLeafBlocks の速い版（Shadow DOM の無いページ。条例DBは常にこちら）。
+   *
+   * 以前は候補の要素ごとに closest() で祖先をさかのぼり、「自作UIの中か」「目次の中か」「除外する見出しの中か」を
+   * 確かめていた。括弧の薄字化・接続詞・定義語の除外条件は25通りの [class*=…] で、2,604行の町税条例では
+   * 1回の呼び出しに約85ms、全機能の掛け直しで計約0.4秒、画面が止まっていた。
+   * ここでは本文を上から1回たどり、親の判定を子に引き継ぐ（各要素で matches() を1回ずつ）。結果（要素とその順）は
+   * 以前の書き方と同じ。
+   */
+  const FLAG_UI = 1;
+  const FLAG_TITLEBAR = 2;
+  const FLAG_SIDEBAR = 4;
+  const FLAG_EXCLUDED = 8;
+
+  function collectLeafBlocksFast(container, candidateSelector, excludedSelector, isPartialTarget, titlebar, containerInPopup) {
+    const uiSelector = '.egov-ext-header-container, #egov-ext-status-badge' + (containerInPopup ? '' : ', .egov-ext-popup');
+    const sidebarSelector = '.sidebar, #sidebar, .toc';
+
+    // 本文の器より上（器自身を含む）の判定は、器で1回だけ closest() で取る
+    let rootFlags = 0;
+    if (container.closest) {
+      if (container.closest(uiSelector)) rootFlags |= FLAG_UI;
+      if (!isPartialTarget && container.closest(sidebarSelector)) rootFlags |= FLAG_SIDEBAR;
+      if (excludedSelector && container.closest(excludedSelector)) rootFlags |= FLAG_EXCLUDED;
+    }
+    if (titlebar && (titlebar === container || titlebar.contains(container))) rootFlags |= FLAG_TITLEBAR;
+
+    const result = [];
+    const accept = (el, flags) => {
+      if (flags) return;
+      if (!el.matches(candidateSelector)) return;
+      if (el.matches(LEAF_ICON_SELECTOR)) return;
+      if (el.querySelector(ext.BLOCK_SELECTOR) !== null) return;
+      result.push(el);
+    };
+    accept(container, rootFlags);
+
+    /** @type {Map<Element, number>} 要素ごとの判定（親から引き継いだものを含む） */
+    const flagsOf = new Map([[container, rootFlags]]);
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_ELEMENT);
+    let el;
+    while ((el = walker.nextNode())) {
+      let flags = flagsOf.get(el.parentNode) || 0;
+      // 親で決まっていない判定だけを、この要素で確かめる
+      if (!(flags & FLAG_UI) && el.matches(uiSelector)) flags |= FLAG_UI;
+      if (!(flags & FLAG_TITLEBAR) && el === titlebar) flags |= FLAG_TITLEBAR;
+      if (!isPartialTarget && !(flags & FLAG_SIDEBAR) && el.matches(sidebarSelector)) flags |= FLAG_SIDEBAR;
+      if (excludedSelector && !(flags & FLAG_EXCLUDED) && el.matches(excludedSelector)) flags |= FLAG_EXCLUDED;
+      if (el.firstElementChild) flagsOf.set(el, flags);
+      accept(el, flags);
+    }
+    return result;
+  }
 
   /**
    * アイコンフォント（Material Icons等）やコード、SVGなど、

@@ -121,19 +121,30 @@ window.egovExt = window.egovExt || {};
   function captureSnippet(line, ref) {
     const norm = (s) => s.replace(/\s+/g, ' ');
     const text = norm(ref.textContent || '');
+    // 行のテキストノードを順にたどり、参照より前と後ろに分ける。
+    // Range（document.createRange）は使わない。Range は捨てても GC されるまで文書に登録されたままで、
+    // DOM を書き換えるたびにブラウザが全部を更新する。参照の数だけ作ると、2,604行の町税条例では
+    // 本文を元に戻す処理（restoreAllOriginalHTML）が 30ms → 約440ms に遅くなっていた
     let before = '';
     let after = '';
-    try {
-      const range = document.createRange();
-      range.setStart(line, 0);
-      range.setEndBefore(ref);
-      before = norm(range.toString()).replace(/^ /, '').replace(LINE_HEAD_REGEX, '');
-      range.setStartAfter(ref);
-      range.setEnd(line, line.childNodes.length);
-      after = norm(range.toString()).replace(/ $/, '');
-    } catch (e) {
-      // 行の外の参照（ありえないが）では前後を出さない
+    let passed = false;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (ref.contains(node)) {
+        passed = true;
+        continue;
+      }
+      if (passed) after += node.nodeValue;
+      else before += node.nodeValue;
     }
+    if (!passed) {
+      // 行の外の参照（ありえないが）では前後を出さない
+      before = '';
+      after = '';
+    }
+    before = norm(before).replace(/^ /, '').replace(LINE_HEAD_REGEX, '');
+    after = norm(after).replace(/ $/, '');
     return {
       before: (before.length > SNIPPET_BEFORE ? '…' : '') + before.slice(-SNIPPET_BEFORE),
       text,

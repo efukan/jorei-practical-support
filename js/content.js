@@ -372,6 +372,17 @@ window.egovExt = window.egovExt || {};
     lastAppliedBody = container;
     lastAppliedFirstLine = firstLawLine(container);
 
+    // 各機能の準備（処理する行を集めて列に入れる・本文全体を先に読む）の途中でブラウザに手番を返し、
+    // 長い例規で画面が止まる時間を細かく分ける。その間に分割処理の続きが走ると後の機能の準備が読む本文が
+    // 変わってしまうので、準備が済むまで列を止めておく（utils.js の holdTaskQueue）。
+    // 手番を返している間に次の回が始まったら、この回はやめる（列は次の回が止め直している）
+    const queueHold = {};
+    if (ext.holdTaskQueue) ext.holdTaskQueue(queueHold);
+    const yieldToBrowser = async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return currentRunId === handleRunId;
+    };
+
     // 参照元の印（行の末尾の「↩3」）は行のテキストに入るので、索引を読む前に必ず取り除く
     if (ext.removeBackrefs) ext.removeBackrefs();
     // 印の Tab の止まり方（keynav.js）は、印を付け直したあとに整え直す
@@ -386,6 +397,7 @@ window.egovExt = window.egovExt || {};
         console.error("egov-ext: Error building structure index:", e);
       }
     }
+    if (!(await yieldToBrowser())) return;
 
     // 横書き表記変換 (漢数字➔半角)
     if (ext.settings.horizontal && ext.applyHorizontalConversion) {
@@ -404,6 +416,7 @@ window.egovExt = window.egovExt || {};
         console.error("egov-ext: Error applying half-to-full conversion:", e);
       }
     }
+    if (!(await yieldToBrowser())) return;
 
     // 国の引用法令スマートプレビュー (e-Gov法令API連携)
     if (ext.settings.externalLaw !== false && ext.enableExternalLawPreview) {
@@ -413,6 +426,7 @@ window.egovExt = window.egovExt || {};
         console.error("egov-ext: Error enabling external law preview:", e);
       }
     }
+    if (!(await yieldToBrowser())) return;
 
     // 同一自治体の別例規リンク ＆ 条文プレビュー (Solr API連携)
     if (ext.settings.relatedReiki !== false && ext.enableRelatedReikiPreview) {
@@ -422,6 +436,7 @@ window.egovExt = window.egovExt || {};
         console.error("egov-ext: Error enabling related reiki preview:", e);
       }
     }
+    if (!(await yieldToBrowser())) return;
 
     // 当該例規内参照（第◯条・前条・前項各号等）の検出。
     // 国の法令・他例規の印が付いたあと、括弧の薄字化・接続詞の色分けで本文が分割される前に行う
@@ -457,6 +472,9 @@ window.egovExt = window.egovExt || {};
       }
     }
     
+    // 準備が済んだので列を離す（定義語の抽出は列の処理が進むのを待つので、この後に置く）
+    if (ext.releaseTaskQueue) ext.releaseTaskQueue(queueHold);
+
     // 定義語ホバー辞書＆ハイライト
     if (ext.settings.definition && ext.extractDefinitionsAsync && ext.enableDefinitionHighlighting) {
       try {
