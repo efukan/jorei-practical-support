@@ -116,6 +116,7 @@ window.egovExt = window.egovExt || {};
       if (ext.disableExternalLawPreview) ext.disableExternalLawPreview();
       if (ext.disableRelatedReikiPreview) ext.disableRelatedReikiPreview();
       if (ext.disableBackrefs) ext.disableBackrefs();
+      if (ext.removeKeyNav) ext.removeKeyNav();
       if (ext.disableLocalRefs) ext.disableLocalRefs();
       if (ext.removeJumpBar) ext.removeJumpBar();
       if (ext.removeQuickToggles) ext.removeQuickToggles();
@@ -373,6 +374,8 @@ window.egovExt = window.egovExt || {};
 
     // 参照元の印（行の末尾の「↩3」）は行のテキストに入るので、索引を読む前に必ず取り除く
     if (ext.removeBackrefs) ext.removeBackrefs();
+    // 印の Tab の止まり方（keynav.js）は、印を付け直したあとに整え直す
+    if (ext.removeKeyNav) ext.removeKeyNav();
 
     // 条・項・号の構造索引（例規内参照・定義語の範囲で使う）。横書き変換で号の「一」が「(1)」に
     // 変わる前に読む必要があるので、最初に作る
@@ -511,6 +514,15 @@ window.egovExt = window.egovExt || {};
       }
     }
 
+    // 本文の印のキーボード操作（条ごとに Tab で1回止まり、条の中は ← → で動く）。印を付けるタスクの後に入れる
+    if (ext.applyKeyNav) {
+      try {
+        ext.applyKeyNav();
+      } catch (e) {
+        console.error("egov-ext: Error applying keyboard navigation:", e);
+      }
+    }
+
     // ヘッダーの表示の切り替えボタン（算用数字・括弧・接続詞・定義語・参照元）
     if (ext.setupQuickToggles) {
       try {
@@ -582,6 +594,8 @@ window.egovExt = window.egovExt || {};
         ext.disableBackrefs();
       }
     }
+    // 参照元の印を付け外ししたら、印の Tab の止まり方を整え直す（参照元のタスクの後に入る）
+    if ((changed.has('backref') || changed.has('definition')) && ext.applyKeyNav) ext.applyKeyNav();
     // 切り替えボタンの見た目（オン・オフ）を今の設定に合わせる（quickToggle がオフなら取り除く）
     if (ext.setupQuickToggles) ext.setupQuickToggles();
     return true;

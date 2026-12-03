@@ -845,6 +845,53 @@ async function main() {
     assert.strictEqual(ev.defaultPrevented, false);
   });
 
+  console.log('\n--- 本文の印のキーボード操作 (keynav.js) ---');
+
+  await runTest('Tab で止まるのは条ごとに1か所、← → Home End で条の中の印を動く', async () => {
+    const f = await setupFullPage(D1_BODY);
+    const body = f.ext.getLawBody();
+    const marks = Array.from(body.querySelectorAll(f.ext._keynavInternals.MARK_SELECTOR));
+    assert(marks.length > 5, '印がある');
+    const tabbable = marks.filter(m => m.getAttribute('tabindex') === '0');
+    // 条ごとに1か所（第３条の印は「第１条」「前号」「前項」「同項第２号」「前２項」…と「↩」の印）
+    const art3 = marks.filter(m => ['hL20:::2:3', 'hL20:::2:3-1', 'hL20:::2:3-2', 'hL20:::2:3-2p', 'hL20:::2:3-3p'].includes(m.closest('[id^="h:"]').id.slice(2)));
+    assert(art3.length >= 6, '第３条に印が6つ以上ある');
+    assert.strictEqual(art3.filter(m => m.getAttribute('tabindex') === '0').length, 1, '第３条で Tab が止まるのは1か所');
+    assert(tabbable.length < marks.length / 2, `Tab で止まる所が減る（${tabbable.length} / ${marks.length}）`);
+
+    const first = art3.find(m => m.getAttribute('tabindex') === '0');
+    first.focus();
+    const press = (key) => f.doc.activeElement.dispatchEvent(new f.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    press('ArrowRight');
+    assert.strictEqual(f.doc.activeElement, art3[1], '→ で次の印へ');
+    assert.strictEqual(art3[1].getAttribute('tabindex'), '0', '移った印が Tab で止まる印になる');
+    assert.strictEqual(first.getAttribute('tabindex'), '-1');
+    press('End');
+    assert.strictEqual(f.doc.activeElement, art3[art3.length - 1], 'End で条の最後の印へ');
+    press('ArrowRight');
+    assert.strictEqual(f.doc.activeElement, art3[art3.length - 1], '条の最後より先へは行かない');
+    press('Home');
+    assert.strictEqual(f.doc.activeElement, art3[0], 'Home で条の最初の印へ');
+    press('ArrowLeft');
+    assert.strictEqual(f.doc.activeElement, art3[0]);
+
+    f.ext.removeKeyNav();
+    assert.strictEqual(body.querySelectorAll('[data-egov-keynav]').length, 0);
+    assert(Array.from(body.querySelectorAll('.egov-ext-local-ref')).every(m => m.getAttribute('tabindex') === '0'), '元の tabindex に戻す');
+  });
+
+  await runTest('例規内参照の印にキーボードで移ると吹き出しが出て、Esc で閉じる', async () => {
+    const f = await setupFullPage(D1_BODY);
+    const ref = f.doc.getElementById('h:hL20:::2:3-2').querySelector('.egov-ext-local-ref');
+    ref.focus();
+    await new Promise(r => setTimeout(r, 300));
+    const tip = f.ext.tooltipEl;
+    assert(tip && tip.classList.contains('visible'), '吹き出しが出る');
+    assert(tip.textContent.includes('第３条第１項第１号'), '参照先の吹き出し');
+    f.doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert(!tip.classList.contains('visible'), 'Esc で閉じる');
+  });
+
   console.log('\n--- 分割処理の割り当て (utils.js の runTaskInChunks) ---');
 
   await runTest('暇な時間が残っている間は続けて処理し、タスクは呼んだ順に1つずつ終える', async () => {
@@ -925,6 +972,12 @@ async function main() {
     assert.strictEqual(body.querySelectorAll('.egov-ext-backref-btn').length, 0);
     await f.send({ backref: true });
     assert.strictEqual(body.querySelectorAll('.egov-ext-backref-btn').length, n);
+    // 付け直した印も、条ごとに Tab で止まるのは1か所のまま
+    const line = f.doc.getElementById('h:hL20:::2:3');
+    const tabbableIn3 = Array.from(body.querySelectorAll('[tabindex="0"], button:not([tabindex])'))
+      .filter(el => /^h:hL20:::2:3(?:-|$)/.test((el.closest('[id^="h:"]') || {}).id || ''));
+    assert(line.querySelector('.egov-ext-backref-btn'));
+    assert.strictEqual(tabbableIn3.length, 1, '第３条で Tab が止まるのは1か所');
   });
 
   await runTest('読み込んだときにオフだった括弧をオンにするときは、全機能を掛け直して付ける', async () => {

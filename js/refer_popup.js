@@ -469,6 +469,24 @@ window.egovExt = window.egovExt || {};
       }
     });
 
+    // キーボードで例規内参照の印に移ったときも吹き出しを出す（keynav.js の ← → で移ったときも）。
+    // 以前は印に Tab で止まっても何も出なかった
+    document.body.addEventListener('focusin', (e) => {
+      if (!ext.settings.global || !ext.settings.popup) return;
+      const target = e.target && e.target.closest ? e.target.closest('.egov-ext-local-ref, a[data-egov-local-target]') : null;
+      if (target) hoverIntent.enter(target);
+    });
+    document.body.addEventListener('focusout', (e) => {
+      const from = e.target && e.target.closest ? e.target.closest('.egov-ext-local-ref, a[data-egov-local-target]') : null;
+      if (!from) return;
+      const to = e.relatedTarget;
+      if (to && ext.tooltipEl && ext.tooltipEl.contains(to)) return;
+      hoverIntent.leave();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && ext.tooltipEl && ext.tooltipEl.classList.contains('visible')) hoverIntent.cancel();
+    });
+
     document.body.dataset.popupListenersAdded = 'true';
   };
 

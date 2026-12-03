@@ -41,6 +41,7 @@
         "js/jump_toc.js",
         "js/backref.js",
         "js/quick_toggle.js",
+        "js/keynav.js",
         "js/content.js"
       ],
       "run_at": "document_end"

@@ -2046,3 +2046,20 @@ body:not(.egov-ext-conjunction-active) .egov-conjunction.egov-conjunction.egov-c
   font-weight: inherit !important;
   text-decoration: none !important;
 }
+
+
+/* ==========================================================================
+   13. 本文の印のキーボードのフォーカス（keynav.js）
+   ========================================================================== */
+
+/* 条ごとに Tab で止まり、条の中は ← → で動く。いまどこにいるかが見えるよう、キーボードで移ったときは枠を出す。
+   outline は字の流れに影響しないので、等幅の縦の揃いを崩さない（padding・margin・border は付けない）。
+   国の法令・別例規の印の :focus { outline: none } より強くするため body を付ける */
+body .egov-ext-local-ref:focus-visible,
+body a[data-egov-local-target]:focus-visible,
+body .egov-ext-law-ref:focus-visible,
+body .egov-ext-related-reiki:focus-visible {
+  outline: 2px solid currentColor !important;
+  outline-offset: 1px !important;
+  border-radius: 2px;
+}
