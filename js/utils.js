@@ -260,10 +260,23 @@ window.egovExt = window.egovExt || {};
   let runningTask = null;
   const pendingTasks = [];
 
-  function startNextPendingTask() {
+  /**
+   * 暇な時間の残りがこれ（ms）を切ったら、続きは次の暇な時間に回す。
+   *
+   * 以前は1チャンク（100〜150要素）ごとに必ず requestIdleCallback を待っていたため、
+   * 計算は数msで済むのにチャンクごとに約1フレーム待ち、2,604行の町税条例（約9,000要素）では
+   * 機能1つに約1.7秒、全機能で約16秒かかっていた（計算そのものは合計約1.1秒）。
+   * いまは暇な時間の残り（IdleDeadline.timeRemaining）がある限り続けて処理する。
+   */
+  const IDLE_SLACK_MS = 2;
+
+  /** requestIdleCallback の無い環境で、setTimeout 1回あたりに続けて処理してよい時間（ms） */
+  const TIMEOUT_BUDGET_MS = 10;
+
+  function startNextPendingTask(deadline) {
     if (runningTask || pendingTasks.length === 0) return;
     runningTask = pendingTasks.shift();
-    runningTask.runNextChunk();
+    runningTask.runNextChunk(deadline);
   }
 
   /**
@@ -284,7 +297,7 @@ window.egovExt = window.egovExt || {};
 
     let index = 0;
     let finished = false;
-    function finish() {
+    function finish(deadline) {
       if (finished) return;
       finished = true;
       if (ext.activeTasks[taskName] === state) {
@@ -294,22 +307,11 @@ window.egovExt = window.egovExt || {};
         runningTask = null;
       }
       if (onComplete) onComplete(state);
-      startNextPendingTask();
+      // 暇な時間が残っていれば、次のタスクもその中で始める
+      startNextPendingTask(deadline);
     }
 
-    function runNextChunk() {
-      if (state.cancelled) {
-        finish();
-        return;
-      }
-
-      // 自らのDOM変更によるMutationObserverの無限ループを防ぐため、チャンク処理中のみ一時的に監視を解除
-      const wasObserving = ext.globalDOMObserver !== null && ext.globalDOMObserver !== undefined;
-      if (wasObserving) {
-        ext.globalDOMObserver.disconnect();
-      }
-
-      const end = Math.min(index + chunkSize, items.length);
+    function processRange(end) {
       for (let i = index; i < end; i++) {
         // 1要素の例外でタスクが終わらないと、後ろで待つ全タスクが止まるため、要素単位で握りつぶす
         try {
@@ -319,21 +321,54 @@ window.egovExt = window.egovExt || {};
         }
       }
       index = end;
+    }
+
+    /** 暇な時間の残りを返す（期限切れ・期限なしは 0） */
+    function remaining(deadline) {
+      if (!deadline || deadline.didTimeout || typeof deadline.timeRemaining !== 'function') return 0;
+      return deadline.timeRemaining();
+    }
+
+    /**
+     * 1チャンクを処理し、暇な時間（deadline）が残っていれば続けて処理する
+     * @param {IdleDeadline|{timeRemaining: Function, didTimeout: boolean}} [deadline] - 無ければ1チャンクだけ
+     */
+    function runNextChunk(deadline) {
+      if (state.cancelled) {
+        finish(deadline);
+        return;
+      }
+
+      // 自らのDOM変更によるMutationObserverの無限ループを防ぐため、チャンク処理中のみ一時的に監視を解除
+      const wasObserving = ext.globalDOMObserver !== null && ext.globalDOMObserver !== undefined;
+      if (wasObserving) {
+        ext.globalDOMObserver.disconnect();
+      }
+
+      processRange(Math.min(index + chunkSize, items.length));
+      // 暇な時間が残っている間は、小分けにして続ける（残りを確かめる間隔は1チャンクの1/5）
+      const step = Math.max(1, Math.ceil(chunkSize / 5));
+      while (index < items.length && !state.cancelled && remaining(deadline) > IDLE_SLACK_MS) {
+        processRange(Math.min(index + step, items.length));
+      }
 
       // チャンク処理終了後に監視を再開
       if (wasObserving && ext.reconnectDOMObserver) {
         ext.reconnectDOMObserver();
       }
 
-      if (index < items.length) {
+      if (index < items.length && !state.cancelled) {
         if (window.requestIdleCallback) {
           // 描画やスクロールが続いて暇にならないページでも止まらないよう、上限を設ける
           window.requestIdleCallback(runNextChunk, { timeout: 1000 });
         } else {
-          setTimeout(runNextChunk, 0);
+          setTimeout(() => {
+            const start = Date.now();
+            runNextChunk({ didTimeout: false, timeRemaining: () => Math.max(0, start + TIMEOUT_BUDGET_MS - Date.now()) });
+          }, 0);
         }
       } else {
-        finish();
+        finish(deadline);
       }
     }
     state.runNextChunk = runNextChunk;

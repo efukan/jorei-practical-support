@@ -845,6 +845,34 @@ async function main() {
     assert.strictEqual(ev.defaultPrevented, false);
   });
 
+  console.log('\n--- 分割処理の割り当て (utils.js の runTaskInChunks) ---');
+
+  await runTest('暇な時間が残っている間は続けて処理し、タスクは呼んだ順に1つずつ終える', async () => {
+    const q = await setupPage(D1_BODY);
+    let idleCalls = 0;
+    // 暇な時間が 40ms ずつある環境
+    q.w.requestIdleCallback = (cb) => { idleCalls++; return setTimeout(() => cb({ didTimeout: false, timeRemaining: () => 40 }), 0); };
+    const order = [];
+    const a = Array.from({ length: 1000 }, (_, i) => 'a' + i);
+    const b = Array.from({ length: 300 }, (_, i) => 'b' + i);
+    q.ext.runTaskInChunks('testA', a, (x) => order.push(x), 100);
+    q.ext.runTaskInChunks('testB', b, (x) => order.push(x), 100);
+    assert.strictEqual(order.length, 100, '最初のチャンクは呼び出しの中で処理する');
+    for (let i = 0; i < 100 && order.length < 1300; i++) await new Promise(r => setTimeout(r, 5));
+    assert.strictEqual(order.length, 1300);
+    assert.deepStrictEqual(order, a.concat(b), 'A をすべて終えてから B');
+    assert.strictEqual(idleCalls, 1, '1回の暇な時間で A の残りと B をまとめて処理する（チャンクごとに待たない）');
+
+    // 暇な時間が無い（期限切れ）ときは1チャンクずつ
+    idleCalls = 0;
+    order.length = 0;
+    q.w.requestIdleCallback = (cb) => { idleCalls++; return setTimeout(() => cb({ didTimeout: true, timeRemaining: () => 0 }), 0); };
+    q.ext.runTaskInChunks('testC', a, (x) => order.push(x), 100);
+    for (let i = 0; i < 200 && order.length < 1000; i++) await new Promise(r => setTimeout(r, 5));
+    assert.strictEqual(order.length, 1000);
+    assert.strictEqual(idleCalls, 9, '最初の1チャンクの後、残り9チャンクを1つずつ');
+  });
+
   console.log('\n--- 切り替えの高速化（本文を元に戻さずに付け外し） ---');
 
   await runTest('括弧・接続詞のオフは印を残して色だけ消し、オンは色を戻す（本文を元に戻さない）', async () => {
