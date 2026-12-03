@@ -929,6 +929,100 @@ async function main() {
     assert.strictEqual(ev.defaultPrevented, false);
   });
 
+  console.log('\n--- 親の条例の定義語 (parent_definition.js) ---');
+
+  const PARENT_BODY = [
+    d1('zA10:::0::1:', '○テスト町情報公開条例'),
+    d1('hL10:::2:1a', '（定義）'),
+    d1('hL20:::2:1', '<b>第１条</b>　この条例において、次の各号に掲げる用語の意義は、当該各号に定めるところによる。'),
+    d1('hL20:::2:1-1', '(１)　実施機関　町長、教育委員会及び議会をいう。'),
+    d1('hL20:::2:1-2', '(２)　公文書　実施機関の職員が職務上作成した文書をいう。'),
+    d1('hL20:::2:2', '<b>第２条</b>　実施機関は、公文書の公開を請求しようとする者（以下この条において「請求者」という。）に対し、必要な情報を提供する。'),
+    d1('hL20:::2:3', '<b>第３条</b>　何人も、公文書の公開を請求することができる。'),
+    d1('sO10:::0::1:', '附　則'),
+    d1('sL20:::1p', '１　この条例において「施行日」とは、公布の日をいう。')
+  ].join('');
+  const CHILD_BODY = [
+    d1('zA10:::0::1:', '○テスト町情報公開条例施行規則'),
+    d1('hL10:::2:1a', '（趣旨）'),
+    d1('hL20:::2:1', '<b>第１条</b>　この規則は、テスト町情報公開条例（令和元年条例第１号。以下「条例」という。）の施行に関し必要な事項を定める。'),
+    d1('hL20:::2:2', '<b>第２条</b>　実施機関は、公文書の公開の請求があったときは、請求者に通知する。'),
+    d1('hL20:::2:3', '<b>第３条</b>　この規則において「公文書」とは、町長が保有する文書をいう。')
+  ].join('');
+
+  await runTest('別の本文（親の条例）の定義語を読み、条例の全体に効く定義だけを足す', async () => {
+    const q = await setupPage(CHILD_BODY);
+    const parser = new q.w.DOMParser();
+    const pdoc = parser.parseFromString(`<div id="primaryInner2">${PARENT_BODY}</div>`, 'text/html');
+    const map = q.ext.extractDefinitionsFromContainer(pdoc.body);
+    assert(map.has('実施機関') && map.has('公文書') && map.has('請求者'), '親の条例の定義を読む');
+    assert(!map.has('施行日'), '附則の定義は読まない');
+    const picked = q.ext._parentDefinitionInternals.pickWholeScopeDefinitions(map, { id: 'c2607-000000-11111111', title: 'テスト町情報公開条例' });
+    assert(picked.has('実施機関') && picked.has('公文書'));
+    assert(!picked.has('請求者'), '「以下この条において」の定義は足さない');
+    assert.strictEqual(picked.get('実施機関').source, 'テスト町情報公開条例　第１条第１号');
+    assert.strictEqual(picked.get('実施機関').after, false);
+    // 読み終えたら、このページの定義語・構造索引は元のまま
+    assert(q.ext.definitionMap.has('条例') || q.ext.definitionMap.has('公文書'), 'このページの定義語は残る');
+    assert(q.ext.localRefState.index.articles.has('m/3'), 'このページの構造索引は元のまま');
+  });
+
+  await runTest('親の条例は押したときだけ1回取り、規則自身の定義を優先して下線を付ける', async () => {
+    const q = await setupPage(CHILD_BODY);
+    let fetches = 0;
+    q.ext.relatedReikiState.thisReikiTitle = 'テスト町情報公開条例施行規則';
+    q.ext.relatedReikiState.aliases.set('条例', 'テスト町情報公開条例');
+    q.ext.fetchReikiInfo = async (title) => {
+      fetches++;
+      assert.strictEqual(title, 'テスト町情報公開条例');
+      return { id: 'c2607-000000-11111111', title: 'テスト町情報公開条例', content: `<div id="primaryInner2">${PARENT_BODY}</div>` };
+    };
+    assert.strictEqual(JSON.stringify(q.ext.findParentOrdinance()), JSON.stringify({ title: 'テスト町情報公開条例', via: 'alias' }));
+    q.ext.updateDefinitionSidebar();
+    const btn = q.doc.querySelector('.egov-ext-parent-def-btn');
+    assert(btn, '定義語一覧に親の条例のボタンが出る');
+    assert.strictEqual(fetches, 0, '押すまでは取りに行かない');
+    const body = q.ext.getLawBody();
+    const marked = () => Array.from(body.querySelectorAll('.egov-definition-word')).map(s => s.dataset.word);
+    assert(!marked().includes('実施機関'));
+
+    btn.click();
+    for (let i = 0; i < 200 && (q.ext.parentDefinitionState.status !== 'loaded' || Object.values(q.ext.activeTasks).some(Boolean)); i++) {
+      await new Promise(r => setTimeout(r, 5));
+    }
+    assert.strictEqual(fetches, 1, '1回だけ取る');
+    assert(marked().includes('実施機関'), '親の条例の定義語に下線');
+    const word = Array.from(body.querySelectorAll('.egov-definition-word')).find(s => s.dataset.word === '公文書');
+    assert(!q.ext.definitionMap.get('公文書').parentReiki, '規則自身が定義した「公文書」は規則の定義のまま');
+    assert(word);
+    assert(q.ext.definitionMap.get('実施機関').parentReiki, '「実施機関」は親の条例の定義');
+    assert(!q.ext.definitionMap.has('請求者'), '範囲を限った定義は足さない');
+    assert(q.doc.querySelector('.egov-ext-parent-def').textContent.includes('1語を加えました'));
+
+    // 定義語を抽出し直しても（全機能の掛け直し）、通信せずに足し直す
+    await q.ext.extractDefinitionsAsync();
+    assert(q.ext.definitionMap.get('実施機関') && q.ext.definitionMap.get('実施機関').parentReiki);
+    assert.strictEqual(fetches, 1);
+  });
+
+  await runTest('条例そのものや、親の分からない規則には欄を出さない', async () => {
+    const q = await setupPage(CHILD_BODY);
+    q.ext.relatedReikiState.thisReikiTitle = 'テスト町情報公開条例';
+    q.ext.relatedReikiState.aliases.clear();
+    assert.strictEqual(q.ext.findParentOrdinance(), null, '条例には親が無い');
+    // 本文で条例を名指ししていれば、題名に手がかりが無くても見つける
+    q.ext.relatedReikiState.thisReikiTitle = 'テスト町文書管理規則';
+    assert.strictEqual(JSON.stringify(q.ext.findParentOrdinance()), JSON.stringify({ title: 'テスト町情報公開条例', via: 'alias' }), '本文の「以下「条例」という」から');
+    const r = await setupPage(d1('zA10:::0::1:', '○テスト町文書管理規則') + d1('hL20:::2:1', '<b>第１条</b>　この規則は、文書の管理に関し必要な事項を定める。'));
+    r.ext.relatedReikiState.thisReikiTitle = 'テスト町文書管理規則';
+    assert.strictEqual(r.ext.findParentOrdinance(), null, '名指しも題名の手がかりも無い規則');
+    r.ext.updateDefinitionSidebar();
+    assert.strictEqual(r.doc.querySelector('.egov-ext-parent-def'), null, '欄を出さない');
+    q.ext.relatedReikiState.aliases.clear();
+    q.ext.relatedReikiState.thisReikiTitle = 'テスト町手数料条例施行規則';
+    assert.strictEqual(JSON.stringify(q.ext.findParentOrdinance()), JSON.stringify({ title: 'テスト町手数料条例', via: 'title' }), '題名「…条例施行規則」から');
+  });
+
   console.log('\n--- 本文の印のキーボード操作 (keynav.js) ---');
 
   await runTest('Tab で止まるのは条ごとに1か所、← → Home End で条の中の印を動く', async () => {

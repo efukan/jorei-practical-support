@@ -2078,3 +2078,61 @@ body .egov-ext-related-reiki:focus-visible {
   outline-offset: 1px !important;
   border-radius: 2px;
 }
+
+
+/* ==========================================================================
+   14. 親の条例の定義語（parent_definition.js）
+   ========================================================================== */
+
+/* 定義語一覧の先頭の欄。押したときだけ親の条例を読み込むボタンと、その説明・結果 */
+.egov-ext-parent-def {
+  margin: 0 0 12px 0;
+  padding: 10px 12px;
+  border: 1px dashed #c9bfd8;
+  border-radius: 8px;
+  background: #faf8fc;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #4a4458;
+}
+
+.egov-ext-parent-def.is-loaded {
+  border-style: solid;
+  border-color: #ddd5e8;
+}
+
+.egov-ext-parent-def-btn {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 6px 0;
+  padding: 5px 12px;
+  border: 1px solid var(--egov-def-color, #6a4b8c);
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--egov-def-color, #6a4b8c);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.egov-ext-parent-def-btn:hover:not(:disabled),
+.egov-ext-parent-def-btn:focus-visible {
+  background: #f1ecf7;
+}
+
+.egov-ext-parent-def-btn:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.egov-ext-parent-def-open {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--egov-def-color, #6a4b8c);
+  font-weight: 700;
+}
+
+/* 一覧の中の、親の条例の定義語の項目（出典に条例名が付く） */
+.egov-ext-sidebar-item.is-parent summary .egov-ext-sidebar-source-badge {
+  background: #f1ecf7;
+}

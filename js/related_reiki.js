@@ -522,6 +522,14 @@ window.egovExt = window.egovExt || {};
    * @param {boolean} [needContent=true] 条文本文が必要か（false ならIDと名称のみ要求）
    * @returns {Promise<Object|null>}
    */
+  // 親の条例の定義語（parent_definition.js）でも、同じ問い合わせ（キャッシュ・相乗り・一時的な失敗の扱い）を使う
+  ext.fetchReikiInfo = (reikiTitle, needContent = true) => fetchReikiInfo(reikiTitle, needContent);
+  /** 自治体ID・この例規の題名を読み直し、本文の略称（「以下「条例」という。」）を学習する（別例規の機能がオフでも使えるように） */
+  ext.refreshRelatedReikiContext = (container) => {
+    updateContext();
+    if (container) scanRelatedReikiAliases(container);
+  };
+
   async function fetchReikiInfo(reikiTitle, needContent = true) {
     if (!reikiTitle) return null;
     let cleanTitle = ext.cleanPrefixFromLawName ? ext.cleanPrefixFromLawName(reikiTitle) : reikiTitle.trim();

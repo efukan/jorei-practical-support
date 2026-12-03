@@ -37,6 +37,7 @@
         "js/related_reiki.js",
         "js/local_ref.js",
         "js/definition.js",
+        "js/parent_definition.js",
         "js/indent.js",
         "js/jump_toc.js",
         "js/backref.js",

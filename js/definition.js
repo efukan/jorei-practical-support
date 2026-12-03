@@ -658,11 +658,8 @@ window.egovExt = window.egovExt || {};
     if (!elements || elements.length === 0) {
       elements = [container];
     }
-    let isBodyStarted = false;
-    let isSupplProvisionReached = false;
     let indexReady = false;
-    // 定義の並び（「次の各号に掲げる用語の意義は」に続く号）の中なら、その範囲（null は全体）。外なら undefined
-    let columnScope;
+    const scan = createDefinitionScanner();
 
     await ext.runTaskInChunksPromise('definitionExtract', elements, (el) => {
       // 構造索引は順番待ちの末に作る（横書き変換等が済んだ本文を読むため）
@@ -670,6 +667,33 @@ window.egovExt = window.egovExt || {};
         indexReady = true;
         if (!targetContainer && ext.ensureStructureIndex) ext.ensureStructureIndex(container);
       }
+      scan(el);
+    }, 200);
+
+    // タスクが途中でキャンセルされていた場合は、中途半端なキャッシュデータを残さないようにクリアする
+    const task = ext.activeTasks['definitionExtract'];
+    if (task && task.cancelled) {
+      ext.definitionMap.clear();
+    } else if (!targetContainer && ext.mergeParentDefinitions) {
+      // 親の条例の定義語を読み込み済みなら、抽出し直した定義語に足し直す（parent_definition.js）
+      ext.mergeParentDefinitions();
+    }
+  };
+
+  /**
+   * 本文の末端ブロックを1つずつ渡すと、定義の宣言を読んで ext.definitionMap に登録する関数を作る。
+   * 本則の始まり・附則での打ち切り・定義の並びの範囲は、作った関数の中に持つ（本文を頭から順に渡すこと）。
+   * 構造情報（条・項・号）は ext.structureInfoFor（＝ ext.localRefState.index）で引く。
+   * 親の条例の定義語（parent_definition.js）も、この関数で親の条例の本文を読む。
+   * @returns {function(HTMLElement): void}
+   */
+  function createDefinitionScanner() {
+    let isBodyStarted = false;
+    let isSupplProvisionReached = false;
+    // 定義の並び（「次の各号に掲げる用語の意義は」に続く号）の中なら、その範囲（null は全体）。外なら undefined
+    let columnScope;
+
+    return (el) => {
       if (isSupplProvisionReached) return;
       // 読替表のセル内の字句（「以下「条例」という。」「以下「運営規程」という。」等）は読替後の置換字句であり、本則の定義宣言ではない
       if (ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(el)) return;
@@ -707,13 +731,38 @@ window.egovExt = window.egovExt || {};
 
       // 鉤括弧の無い「Xとは、…をいう」
       parseUnquotedClauseDefinition(trimmedText, contextEl, info);
-    }, 200);
+    };
+  }
 
-    // タスクが途中でキャンセルされていた場合は、中途半端なキャッシュデータを残さないようにクリアする
-    const task = ext.activeTasks['definitionExtract'];
-    if (task && task.cancelled) {
-      ext.definitionMap.clear();
+  /**
+   * 別の本文（親の条例など、このページに表示していない例規）から定義語を読む。
+   * その本文の構造索引を作り、ext.definitionMap と ext.localRefState.index を一時的に差し替えて、
+   * このページの抽出と同じ規則で読む（同期。読み終えたら元に戻す）。
+   * @param {HTMLElement} container - 別の本文の器（DOMParser で読んだ文書の中でよい）
+   * @returns {Map<string, Object>} 語 → 定義（範囲の違う定義は variants）
+   */
+  ext.extractDefinitionsFromContainer = function(container) {
+    const result = new Map();
+    if (!container || !ext._localRefInternals || !ext.localRefState) return result;
+    const savedMap = ext.definitionMap;
+    const savedIndex = ext.localRefState.index;
+    try {
+      const lines = ext.collectLeafBlocks(container, { excludedSelector: DEFINITION_UI_EXCLUDE, isPartialTarget: true });
+      ext.definitionMap = result;
+      ext.localRefState.index = ext._localRefInternals.buildIndex(lines);
+      const scan = createDefinitionScanner();
+      lines.forEach(el => {
+        try {
+          scan(el);
+        } catch (e) {
+          console.error('egov-ext: Error scanning definitions:', e);
+        }
+      });
+    } finally {
+      ext.definitionMap = savedMap;
+      ext.localRefState.index = savedIndex;
     }
+    return result;
   };
 
   /* ------------------------------------------------------------------ */
@@ -968,6 +1017,19 @@ window.egovExt = window.egovExt || {};
    * 印の中に入っている要素（検索語の span.query 等）は残す。
    */
   ext.hideDefinitionHighlighting = function() {
+    ext.removeDefinitionMarks();
+    if (ext.definitionHoverIntent) ext.definitionHoverIntent.cancel();
+    else if (ext.definitionTooltipEl) ext.hidePopup(ext.definitionTooltipEl);
+    ext.updateStatusBadge(0);
+    document.body.classList.remove('egov-ext-sidebar-open');
+    if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
+  };
+
+  /**
+   * 本文の定義語の印だけを外す（吹き出し・定義語一覧・バッジには触れない）。
+   * 親の条例の定義語を足したあと（parent_definition.js）は、これで外してから付け直す
+   */
+  ext.removeDefinitionMarks = function() {
     ext.cancelTask('definitionHighlight');
     const wasObserving = !!ext.globalDOMObserver;
     if (wasObserving) ext.globalDOMObserver.disconnect();
@@ -986,11 +1048,6 @@ window.egovExt = window.egovExt || {};
     } finally {
       if (wasObserving && ext.reconnectDOMObserver) ext.reconnectDOMObserver();
     }
-    if (ext.definitionHoverIntent) ext.definitionHoverIntent.cancel();
-    else if (ext.definitionTooltipEl) ext.hidePopup(ext.definitionTooltipEl);
-    ext.updateStatusBadge(0);
-    document.body.classList.remove('egov-ext-sidebar-open');
-    if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
   };
 
   ext.disableDefinitionHighlighting = function() {
@@ -1042,8 +1099,19 @@ window.egovExt = window.egovExt || {};
     headerTitle.textContent = headerText;
     header.appendChild(headerTitle);
 
+    // 親の条例の定義語は、このページに定義の箇所が無いので、条例を新しいタブで開く
+    if (def.parentReiki && ext.createPopupJumpButton) {
+      const open = ext.createPopupJumpButton({
+        label: '条例を開く',
+        title: `${def.parentReiki.title}を新しいタブで開く`,
+        onJump: () => window.open(`/reiki/${encodeURIComponent(def.parentReiki.id)}`, '_blank', 'noopener,noreferrer')
+      });
+      open.classList.add('egov-ext-popup-open-btn');
+      header.appendChild(open);
+    }
+
     // 定義している箇所へ移動するボタン
-    if (ext.createPopupJumpButton && ext.jumpToElement && def.element.isConnected) {
+    if (!def.parentReiki && ext.createPopupJumpButton && ext.jumpToElement && def.element.isConnected) {
       header.appendChild(ext.createPopupJumpButton({
         label: '定義へ',
         title: '定義している箇所へ移動',
@@ -1169,7 +1237,9 @@ window.egovExt = window.egovExt || {};
     let btn = document.querySelector('.egov-ext-definition-sidebar-btn');
     let sidebar = document.querySelector('.egov-ext-definition-sidebar');
 
-    const isEnabled = ext.settings.global && ext.settings.definition && ext.definitionMap && ext.definitionMap.size > 0;
+    // 規則自身に定義語が無くても、親の条例があれば一覧を出す（親の条例の定義語を読むボタンのため）
+    const parentCandidate = ext.settings.global && ext.settings.definition && ext.findParentOrdinance ? ext.findParentOrdinance() : null;
+    const isEnabled = ext.settings.global && ext.settings.definition && ext.definitionMap && (ext.definitionMap.size > 0 || !!parentCandidate);
 
     if (!isEnabled) {
       if (btn) btn.style.display = 'none';
@@ -1238,6 +1308,9 @@ window.egovExt = window.egovExt || {};
     const body = sidebar.querySelector('.egov-ext-definition-sidebar-body');
     if (body) {
       body.innerHTML = '';
+      // 親の条例の定義語を読むボタン・結果（parent_definition.js）
+      const parentSection = ext.buildParentDefinitionSection ? ext.buildParentDefinitionSection() : null;
+      if (parentSection) body.appendChild(parentSection);
       
       const container = ext.getLawBody();
       const allLines = container ? Array.from(ext.deepQuerySelectorAll(container, 'div[id^="l"], div[id^="h:"]')) : [];
@@ -1299,9 +1372,19 @@ window.egovExt = window.egovExt || {};
           </svg>
         `;
         
+        if (def.parentReiki) {
+          gotoBtn.title = `${def.parentReiki.title}を新しいタブで開く`;
+          item.classList.add('is-parent');
+        }
         gotoBtn.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
+
+          // 親の条例の定義語は、このページに定義の箇所が無いので条例を開く
+          if (def.parentReiki) {
+            window.open(`/reiki/${encodeURIComponent(def.parentReiki.id)}`, '_blank', 'noopener,noreferrer');
+            return;
+          }
           
           if (def.element) {
             // 戻れるように、移動の前に読んでいた位置を控える
