@@ -83,12 +83,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  /**
+   * 参照元の逆引きは「参照条文ポップ」が見つけた例規内参照を材料にするので、それがオフのときは働かない。
+   * そのときはスイッチのカードを薄くし、理由を title に出す（スイッチ自体は切り替えられる）
+   */
+  const UNAVAILABLE_NOTE = '「参照条文ポップ」がオフのため使えません（参照元の逆引きは、参照条文ポップが見つけた参照を材料にします）';
+  function updateDependentState() {
+    const card = toggles.backref && toggles.backref.closest('.setting-card');
+    if (!card) return;
+    if (card.dataset.originalTitle === undefined) card.dataset.originalTitle = card.getAttribute('title') || '';
+    const unavailable = !(toggles.popup && toggles.popup.checked);
+    card.classList.toggle('is-unavailable', unavailable);
+    if (unavailable) card.setAttribute('title', UNAVAILABLE_NOTE);
+    else if (card.dataset.originalTitle) card.setAttribute('title', card.dataset.originalTitle);
+    else card.removeAttribute('title');
+  }
+
   function updateGlobalState() {
     if (toggles.global && toggles.global.checked) {
       document.body.classList.remove('global-off');
     } else {
       document.body.classList.add('global-off');
     }
+    updateDependentState();
   }
 
   updateGlobalState();
@@ -103,6 +120,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (key === 'global') {
           updateGlobalState();
         }
+        updateDependentState();
 
         const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
         if (tabs.length > 0) {

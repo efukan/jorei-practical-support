@@ -276,6 +276,21 @@ async function main() {
     assert.strictEqual(sentMessages.length, 1, 'タブにメッセージが送信された');
     assert.strictEqual(sentMessages[0].msg.type, 'SETTINGS_CHANGED', 'メッセージ種別が SETTINGS_CHANGED である');
     assert.strictEqual(sentMessages[0].msg.settings.conjunction, false, '送信メッセージの conjunction が false である');
+
+    // 参照条文ポップをオフにすると、それを材料にする「参照元の逆引き」のカードを薄くし、理由を出す
+    const backrefCard = document.getElementById('feature-backref').closest('.setting-card');
+    assert(!backrefCard.classList.contains('is-unavailable'), '初めは使える');
+    const popupToggle = document.getElementById('feature-popup');
+    popupToggle.checked = false;
+    popupToggle.dispatchEvent(new window.Event('change'));
+    await new Promise(r => setTimeout(r, 20));
+    assert(backrefCard.classList.contains('is-unavailable'), '参照条文ポップがオフなら薄くする');
+    assert(backrefCard.title.includes('参照条文ポップ'), '理由を title に出す');
+    popupToggle.checked = true;
+    popupToggle.dispatchEvent(new window.Event('change'));
+    await new Promise(r => setTimeout(r, 20));
+    assert(!backrefCard.classList.contains('is-unavailable'), 'オンに戻すと元どおり');
+    assert(!backrefCard.title.includes('使えません'), '元の title に戻す');
   });
 
   // =============================================================================

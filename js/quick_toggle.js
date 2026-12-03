@@ -28,8 +28,31 @@ window.egovExt = window.egovExt || {};
     { key: 'dim', label: '括弧', name: '括弧書きの薄字化' },
     { key: 'conjunction', label: '接続詞', name: '接続詞の色分け' },
     { key: 'definition', label: '定義語', name: '定義語の下線とホバー辞書' },
-    { key: 'backref', label: '参照元', name: '参照元の逆引き（条・項・号の左の「↩」。参照条文ポップがオンのとき）', groupStart: true, secondary: true }
+    { key: 'backref', label: '参照元', name: '参照元の逆引き（条・項・号の左の「↩」）', groupStart: true, secondary: true, requires: 'popup' }
   ]);
+
+  /**
+   * ほかの機能がオンでないと働かない機能の、使えない理由（requires のキーごと）。
+   * 参照元の逆引きは「参照条文ポップ」が見つけた例規内参照を材料にするので、それがオフだと何も出ない。
+   * 以前はボタンがオンに見えたまま何も起きなかった
+   */
+  const REQUIREMENT_LABELS = Object.freeze({
+    popup: '参照条文ポップ'
+  });
+
+  /**
+   * いまの設定で、その機能が働かない理由（働くなら null）
+   * @param {Object} item
+   * @param {Object} settings
+   * @returns {string|null}
+   */
+  function unavailableReason(item, settings) {
+    if (!item || !item.requires || !settings || settings[item.requires]) return null;
+    const label = REQUIREMENT_LABELS[item.requires] || item.requires;
+    return `「${label}」がオフのため使えません（ツールバーのアイコンから「${label}」をオンにしてください）`;
+  }
+  ext.quickToggleUnavailableReason = (key, settings) =>
+    unavailableReason(ext.QUICK_TOGGLE_ITEMS.find(i => i.key === key), settings || ext.settings);
 
   /**
    * ボタンの見た目（オン・オフ）を設定に合わせる
@@ -40,9 +63,17 @@ window.egovExt = window.egovExt || {};
     group.querySelectorAll('.egov-ext-quick-btn').forEach(btn => {
       const item = ext.QUICK_TOGGLE_ITEMS.find(i => i.key === btn.dataset.key);
       const on = !!(settings && settings[btn.dataset.key]);
-      btn.classList.toggle('is-on', on);
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.title = `${item ? item.name : ''}：${on ? 'オン（押すとオフ）' : 'オフ（押すとオン）'}`;
+      const reason = unavailableReason(item, settings);
+      btn.classList.toggle('is-on', on && !reason);
+      btn.classList.toggle('is-unavailable', !!reason);
+      btn.setAttribute('aria-pressed', on && !reason ? 'true' : 'false');
+      if (reason) {
+        btn.setAttribute('aria-disabled', 'true');
+        btn.title = `${item ? item.name : ''}：${reason}`;
+      } else {
+        btn.removeAttribute('aria-disabled');
+        btn.title = `${item ? item.name : ''}：${on ? 'オン（押すとオフ）' : 'オフ（押すとオン）'}`;
+      }
     });
   }
 
@@ -82,6 +113,8 @@ window.egovExt = window.egovExt || {};
     e.stopPropagation();
     const key = e.currentTarget.dataset.key;
     if (!key) return;
+    // 使えないとき（参照条文ポップがオフのときの「参照元」）は切り替えない。理由はボタンの title に出している
+    if (e.currentTarget.getAttribute('aria-disabled') === 'true') return;
     toggleQueue = toggleQueue.then(() => applyToggle(key), () => applyToggle(key));
   }
 

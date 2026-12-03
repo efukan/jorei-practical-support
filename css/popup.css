@@ -353,6 +353,12 @@ body * {
   box-shadow: 0 0 0 3px rgba(25, 88, 114, 0.15);
 }
 
+/* ほかの機能がオフで働かない機能のカード（参照条文ポップがオフのときの「参照元の逆引き」）。
+   スイッチは切り替えられるので pointer-events は止めない */
+.setting-card.is-unavailable {
+  opacity: 0.5;
+}
+
 /* グローバル無効化時の設定カードの遮断 */
 body.global-off .setting-card {
   opacity: 0.45;

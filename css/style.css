@@ -1823,6 +1823,21 @@ a.egov-ext-related-reiki-link:focus {
   border-color: #195872;
 }
 
+/* ほかの機能がオフで使えないとき（参照条文ポップがオフのときの「参照元」）。
+   オン・オフどちらにも見えないよう、薄くして丸を点線にする */
+.egov-ext-quick-btn.is-unavailable,
+.egov-ext-quick-btn.is-unavailable:hover {
+  background: transparent;
+  color: #b5b9be;
+  cursor: not-allowed;
+}
+
+.egov-ext-quick-btn.is-unavailable .egov-ext-quick-dot {
+  background: transparent;
+  border-color: currentColor;
+  border-style: dotted;
+}
+
 /* 表示を整える4つと、参照元の間の仕切り */
 .egov-ext-quick-sep {
   display: inline-block;

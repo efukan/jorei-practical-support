@@ -891,6 +891,26 @@ async function main() {
     q.ext.setupQuickToggles();
     assert.strictEqual(q.doc.getElementById('egov-ext-quick-toggles'), null);
 
+    // 参照条文ポップがオフのときの「参照元」は、使えない表示にして押しても切り替えない
+    q.ext.settings.quickToggle = true;
+    q.ext.settings.popup = false;
+    q.ext.setupQuickToggles();
+    const brBtn = q.doc.querySelector('.egov-ext-quick-btn[data-key="backref"]');
+    assert(brBtn.classList.contains('is-unavailable'));
+    assert.strictEqual(brBtn.getAttribute('aria-disabled'), 'true');
+    assert.strictEqual(brBtn.getAttribute('aria-pressed'), 'false');
+    assert(brBtn.title.includes('参照条文ポップ'), '理由を title に出す');
+    saved = null;
+    brBtn.click();
+    await new Promise(r => setTimeout(r, 30));
+    assert.strictEqual(saved, null, '押しても保存しない');
+    q.ext.settings.popup = true;
+    q.ext.setupQuickToggles();
+    assert(!brBtn.classList.contains('is-unavailable'));
+    assert.strictEqual(brBtn.getAttribute('aria-disabled'), null);
+    q.ext.settings.quickToggle = false;
+    q.ext.setupQuickToggles();
+
     // 「/」「Ctrl+K」で条文ジャンプの入力欄へ移る。ほかの入力欄で打っているときは横取りしない
     const input = q.doc.getElementById('egov-ext-jump-input');
     const press = (target, init) => target.dispatchEvent(new q.w.KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, init)));
