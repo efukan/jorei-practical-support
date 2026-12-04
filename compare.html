@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>条文比較表 - 条例Webアーカイブひもとき</title>
+  <link rel="stylesheet" href="css/compare.css">
+</head>
+<body>
+  <header class="cmp-header">
+    <div class="cmp-brand">
+      <img src="icons/icon.svg" alt="" width="28" height="28">
+      <div>
+        <h1>条文比較表</h1>
+        <p class="cmp-sub">条の見出しでそろえて並べます。行の見出しを押すと条文を開きます。</p>
+      </div>
+    </div>
+    <div class="cmp-toolbar" id="cmp-toolbar" hidden>
+      <label class="cmp-field">基準にする例規
+        <select id="cmp-base"></select>
+      </label>
+      <label class="cmp-check"><input type="checkbox" id="cmp-diff" checked> 基準と違う字に色を付ける</label>
+      <label class="cmp-check"><input type="checkbox" id="cmp-partial"> 一部の例規にしかない条だけ</label>
+      <button type="button" id="cmp-expand" class="cmp-btn">すべて開く</button>
+      <button type="button" id="cmp-csv" class="cmp-btn">CSVで保存</button>
+    </div>
+  </header>
+
+  <main id="cmp-main">
+    <p class="cmp-status" id="cmp-status">読み込んでいます…</p>
+    <div class="cmp-legend" id="cmp-legend" hidden>
+      <span><ins>この例規にしかない字</ins></span>
+      <span><del>基準の例規にしかない字</del></span>
+      <span>自治体名・「市」「町」の違いと、読点「，」「、」の違いは数えません。</span>
+    </div>
+    <div class="cmp-scroll" id="cmp-scroll"></div>
+    <p class="cmp-note" id="cmp-note" hidden>本則の条だけを並べています（附則・別表は含みません）。条文は条例Webアーカイブデータベースの収録時点のものです。</p>
+  </main>
+
+  <script src="js/utils.js"></script>
+  <script src="js/local_ref.js"></script>
+  <script src="js/compare_core.js"></script>
+  <script src="js/compare.js"></script>
+</body>
+</html>

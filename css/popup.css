@@ -137,7 +137,7 @@ body * {
   border: 1px solid var(--md-sys-color-outline);
   border-radius: 8px;
   padding: 4px 8px;
-  height: 36px;
+  height: 34px; /* 「条文比較表」のスイッチを足したとき 36→34px にした（ポップアップを 600px 未満に収めるため） */
   display: flex;
   align-items: center;
   justify-content: space-between;

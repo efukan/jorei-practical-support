@@ -30,6 +30,7 @@ window.egovExt = window.egovExt || {};
     relatedReiki: true,
     backref: true,
     quickToggle: true,
+    compare: true,
     fontSize: 'default',
     lineHeight: 'default',
     fontFamily: 'ud-gothic'

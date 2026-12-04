@@ -1,0 +1,493 @@
+/**
+ * tests/test_compare.js
+ *
+ * 条文比較表（compare_core.js・compare.js・compare_entry.js）の回帰テスト。
+ * - 見出しの正規化・題名から自治体名を外す処理
+ * - 本文を条に分ける（d1-law 形式の「改正注記　条沿革」の行を除く、共通見出しの引き継ぎ）
+ * - 条をそろえる（同じ見出し・似た条文・合わない条の差し込み・同じ見出しが2つあるとき）
+ * - 基準と違う字（自治体名・「市」「町」・読点の違いを数えない）と CSV
+ * - 比較表の画面（compare.html）の表示と、検索結果・本文画面の入口
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('jsdom');
+const assert = require('assert');
+
+const ROOT = path.resolve(__dirname, '..');
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+
+let totalTests = 0;
+let passedTests = 0;
+
+async function runTest(name, fn) {
+  totalTests++;
+  try {
+    await fn();
+    console.log(`  ✓ ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ✗ ${name}`);
+    console.error(`    ${err.stack || err.message}`);
+    process.exitCode = 1;
+  }
+}
+
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+/** jsdom の窓の中の配列・オブジェクトを、こちらの値と比べられる形にしてから比べる */
+const eq = (actual, expected, message) => assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), expected, message);
+
+/** utils.js・local_ref.js・compare_core.js だけを読み込んだ窓 */
+function coreWindow() {
+  const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', { url: 'https://example.invalid/', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.chrome = { storage: { sync: { get: async () => ({}) } }, runtime: { onMessage: { addListener() {} } } };
+  ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  return w;
+}
+
+/** d1-law 形式の行 */
+const d1 = (id, text) => `<div id="h:${id}">${text}</div>`;
+/** g-reiki 形式の行 */
+const gr = (id, ...ps) => `<div><div id="l${id}">${ps.map(p => `<p>${p}</p>`).join('')}</div></div>`;
+
+/** d1-law 形式の例規の本文（条ごとに「改正注記　条沿革」の部品の行がある） */
+function d1Body(city, articles) {
+  const rows = [d1('zA10:::0::1:', `○${city}空家等対策の推進に関する条例`)];
+  articles.forEach(([caption, label, text], i) => {
+    if (caption) rows.push(d1(`hL10:::${i}a`, caption));
+    rows.push(d1(`hL20:::${i}`, `<b>${label}</b>　${text}`));
+    rows.push(`<div><span id="dbase_tag_list_${i}">&nbsp;</span>            改正注記                条沿革       </div>`);
+  });
+  return `<div id="primaryInner2">${rows.join('')}</div>`;
+}
+
+/** g-reiki 形式の例規の本文 */
+function grBody(articles) {
+  return `<div id="primaryInner2">${articles.map(([caption, label, text], i) =>
+    gr(String(i).padStart(8, '0'), ...(caption ? [caption] : []), `${label}　${text}`)).join('')}</div>`;
+}
+
+function readDoc(w, html) {
+  const doc = new w.DOMParser().parseFromString(html, 'text/html');
+  return w.egovExt.compare.readArticles(doc.body);
+}
+
+const GOTO = [
+  ['（目的）', '第１条', 'この条例は、空家等に関する対策を総合的かつ計画的に実施するため、基本理念及び市の責務を定めることを目的とする。'],
+  ['（定義）', '第２条', 'この条例において使用する用語は、法において使用する用語の例による。'],
+  ['（市の責務）', '第３条', '市は、空家等に関する対策を総合的かつ計画的に実施するものとする。'],
+  ['（緊急安全代行措置）', '第４条', '市長は、空家等が緊急に危険を回避する必要のある状態にあるときは、必要と認める最低限度の応急措置を講ずることができる。'],
+  ['（委任）', '第５条', 'この条例の施行に関し必要な事項は、市長が別に定める。']
+];
+const OJIKA = [
+  ['（目的）', '第１条', 'この条例は、空家等に関する対策を総合的かつ計画的に実施するため、基本理念及び町の責務を定めることを目的とする。'],
+  ['（定義）', '第２条', 'この条例において使用する用語は、法において使用する用語の例による。'],
+  ['（町の責務）', '第３条', '町は、空家等に関する対策を総合的かつ計画的に実施するものとする。'],
+  ['（協力要請）', '第４条', '町長は、必要があると認めるときは、関係機関に対し、必要な協力を要請することができる。'],
+  ['（緊急安全措置）', '第５条', '町長は、空家等が緊急に危険を回避する必要のある状態にあるときは、必要と認める最低限度の応急措置を講ずることができる。'],
+  ['（委任）', '第６条', 'この条例の施行に関し必要な事項は、町長が別に定める。']
+];
+// 協議会の章に「（委任）」があり、条例の終わりにも「（委任）」がある例規
+const YAWATAHAMA = [
+  ['(目的)', '第１条', 'この条例は、空家等に関する対策を推進するため、必要な事項を定めることを目的とする。'],
+  ['(設置)', '第２条', '空家等対策協議会を置く。'],
+  ['(委任)', '第３条', '協議会の組織及び運営に関し必要な事項は、規則で定める。'],
+  ['(委任)', '第４条', 'この条例の施行に関し必要な事項は、市長が別に定める。']
+];
+
+async function main() {
+  console.log('条文比較表のテスト');
+
+  await runTest('比較表の画面と入口のファイル: compare.html に直書きの script が無く（拡張機能の CSP）、読み込むファイルがそろっている', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8');
+    assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html), 'src の無い script を置かない');
+    (html.match(/(?:src|href)="([^"#:]+)"/g) || []).map(m => m.replace(/^(?:src|href)="|"$/g, '')).forEach(f => {
+      assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} がある`);
+    });
+    const js = manifest.content_scripts[0].js;
+    assert.ok(js.indexOf('js/compare_core.js') > js.indexOf('js/utils.js'));
+    assert.ok(js.indexOf('js/compare_entry.js') > js.indexOf('js/compare_core.js'));
+    assert.strictEqual(js[js.length - 1], 'js/content.js');
+    const bg = fs.readFileSync(path.join(ROOT, 'js/background.js'), 'utf8');
+    assert.ok(bg.includes("'EGOV_OPEN_COMPARE'") && bg.includes('chrome.tabs.create'), '背景処理が比較表を開く');
+  });
+
+  /* ---------------------------------------------------------------- */
+  await runTest('見出しの正規化: 「市」「町」・首長・括弧の全角半角・末尾の「等」をそろえる', () => {
+    const C = coreWindow().egovExt.compare;
+    assert.strictEqual(C.normalizeCaption('（市の責務）'), C.normalizeCaption('（町の責務）'));
+    assert.strictEqual(C.normalizeCaption('（市民、所有者等及び事業者の役割）'), C.normalizeCaption('（町民、所有者等及び事業者の役割）'));
+    assert.strictEqual(C.normalizeCaption('(立入調査等)'), C.normalizeCaption('（立入調査）'));
+    assert.strictEqual(C.normalizeCaption('（県の責務）'), C.normalizeCaption('（村の責務）'));
+    assert.strictEqual(C.normalizeCaption('（市長への届出）'), C.normalizeCaption('（知事への届出）'));
+    // 地名の一部の字（「都市」「地区」）は自治体にしない
+    assert.notStrictEqual(C.normalizeCaption('（都市計画との調和）'), C.normalizeCaption('（都自治体計画との調和）'));
+    assert.strictEqual(C.normalizeCaption('（地区の指定）'), '地区の指定');
+  });
+
+  await runTest('題名から頭の自治体名を外す（他の自治体の同じ題名を探す語）', () => {
+    const C = coreWindow().egovExt.compare;
+    assert.strictEqual(C.stripMunicipality('萩市空家等対策の推進に関する条例', C.namesFromPlace('山口県 萩市')), '空家等対策の推進に関する条例');
+    assert.strictEqual(C.stripMunicipality('富山県景観条例', C.namesFromPlace('富山県')), '景観条例');
+    assert.strictEqual(C.stripMunicipality('空家等対策の推進に関する特別措置法施行細則', ['北見市']), '空家等対策の推進に関する特別措置法施行細則');
+    eq(C.namesFromPlace('広島県 三次市'), ['広島県', '三次市']);
+  });
+
+  /* ---------------------------------------------------------------- */
+  await runTest('本文を条に分ける: d1-law 形式の「改正注記　条沿革」の行と改正注記を条文に入れない', () => {
+    const w = coreWindow();
+    const body = d1Body('五島市', GOTO.slice(0, 2)).replace('</div><div><span id="dbase_tag_list_0"',
+      '</div><div id="h:hW10:::0n" style="color:#999">一部改正〔令和６年条例20号〕</div><div><span id="dbase_tag_list_0"');
+    const arts = readDoc(w, body);
+    assert.strictEqual(arts.length, 2);
+    assert.strictEqual(arts[0].label, '第１条');
+    assert.strictEqual(arts[0].caption, '（目的）');
+    assert.ok(!/改正注記|条沿革|一部改正/.test(arts[0].text), arts[0].text);
+    assert.ok(arts[0].body.startsWith('この条例は'), '本文から頭の「第１条」を外す');
+  });
+
+  await runTest('本文を条に分ける: 多くの条に見出しがある例規では、見出しの無い条は前の見出し（共通見出し）を引き継ぐ', () => {
+    const w = coreWindow();
+    const arts = readDoc(w, grBody([
+      ['（目的）', '第１条', 'この条例は、目的を定める。'],
+      ['（協議会）', '第２条', '協議会を置く。'],
+      [null, '第３条', '協議会は、委員10人以内で組織する。'],
+      ['（委任）', '第４条', '必要な事項は、規則で定める。']
+    ]));
+    eq(arts.map(a => a.caption), ['（目的）', '（協議会）', '（協議会）', '（委任）']);
+    assert.strictEqual(arts[2].inheritedCaption, true);
+    // 見出しの少ない例規では引き継がない
+    const bare = readDoc(w, grBody([
+      ['（目的）', '第１条', 'この条例は、目的を定める。'],
+      [null, '第２条', '協議会を置く。'],
+      [null, '第３条', '必要な事項は、規則で定める。']
+    ]));
+    eq(bare.map(a => a.caption), ['（目的）', '', '']);
+  });
+
+  /* ---------------------------------------------------------------- */
+  await runTest('条をそろえる: 同じ見出し（市・町の違いを含む）、似た条文、合わない条は前の条の次に差し込む', () => {
+    const w = coreWindow();
+    const C = w.egovExt.compare;
+    const docs = [{ articles: readDoc(w, d1Body('五島市', GOTO)) }, { articles: readDoc(w, grBody(OJIKA)) }];
+    const rows = C.alignArticles(docs, 0);
+    const table = rows.map(r => [r.caption, r.cells.map(c => (c ? c.map(a => a.label).join('+') : '－'))]);
+    eq(table, [
+      ['（目的）', ['第１条', '第１条']],
+      ['（定義）', ['第２条', '第２条']],
+      ['（市の責務）', ['第３条', '第３条']],
+      ['（協力要請）', ['－', '第４条']],
+      // 見出しは違う（緊急安全代行措置／緊急安全措置）が、条文が似ているので同じ行
+      ['（緊急安全代行措置）', ['第４条', '第５条']],
+      ['（委任）', ['第５条', '第６条']]
+    ]);
+  });
+
+  await runTest('条をそろえる: 1つの例規に同じ見出しが2つあるときは、条文が似ているほうを同じ行にする', () => {
+    const w = coreWindow();
+    const C = w.egovExt.compare;
+    const docs = [{ articles: readDoc(w, d1Body('五島市', GOTO)) }, { articles: readDoc(w, grBody(YAWATAHAMA)) }];
+    const rows = C.alignArticles(docs, 0);
+    const inin = rows.filter(r => C.normalizeCaption(r.caption) === '委任');
+    assert.strictEqual(inin.length, 2);
+    const shared = inin.find(r => r.cells[0]);
+    assert.strictEqual(shared.cells[1][0].label, '第４条', '条例の施行の委任どうしを同じ行に');
+    const own = inin.find(r => !r.cells[0]);
+    assert.strictEqual(own.cells[1][0].label, '第３条');
+    // 協議会の委任（第３条）は八幡浜市の設置（第２条）の次の行
+    assert.strictEqual(rows.indexOf(own), rows.findIndex(r => r.caption === '(設置)') + 1);
+  });
+
+  await runTest('条をそろえる: 基準を替えると、その例規の条の順に並ぶ', () => {
+    const w = coreWindow();
+    const C = w.egovExt.compare;
+    const a = { articles: readDoc(w, d1Body('五島市', GOTO)) };
+    const b = { articles: readDoc(w, grBody(OJIKA)) };
+    const rows = C.alignArticles([b, a], 0);
+    eq(rows.map(r => r.cells[0] ? r.cells[0][0].label : '－'),
+      ['第１条', '第２条', '第３条', '第４条', '第５条', '第６条']);
+  });
+
+  /* ---------------------------------------------------------------- */
+  await runTest('違う字: 自治体名・「市」「町」・読点「，」の違いは数えず、足りない字と多い字を分ける', () => {
+    const C = coreWindow().egovExt.compare;
+    const segs = C.diffAgainstBase(
+      '五島市は、法第４条第１項に基づき、市の責務を定める。',
+      '小値賀町は，法第４条に基づき，町の責務を定める。',
+      ['五島市', '小値賀町']);
+    eq(segs.map(s => [s.type, s.text]), [
+      ['same', '小値賀町は，法第４条'],
+      ['removed', '第１項'],
+      ['same', 'に基づき，町の責務を定める。']
+    ]);
+    const add = C.diffAgainstBase('市長は、措置を講ずる。', '市長は、直ちに措置を講ずる。', []);
+    eq(add.filter(s => s.type !== 'same').map(s => [s.type, s.text]), [['added', '直ちに']]);
+  });
+
+  await runTest('違う字: 書きぶりがまったく違う条は色を付けない（dissimilar）', () => {
+    const C = coreWindow().egovExt.compare;
+    const segs = C.diffAgainstBase('この条例の施行に関し必要な事項は、市長が別に定める。',
+      '協議会は、委員十人以内をもって組織し、会長は互選による。', []);
+    assert.strictEqual(segs.dissimilar, true);
+    assert.strictEqual(segs.length, 1);
+    assert.strictEqual(segs[0].type, 'same');
+  });
+
+  await runTest('CSV: 先頭に BOM、見出しと各例規の条文、改行と引用符をくくる', () => {
+    const w = coreWindow();
+    const C = w.egovExt.compare;
+    const docs = [{ title: '五島市空家条例', place: '長崎県 五島市', articles: readDoc(w, d1Body('五島市', GOTO)) },
+      { title: '小値賀町空家条例', place: '長崎県 小値賀町', articles: readDoc(w, grBody(OJIKA)) }];
+    const csv = C.toCsv(docs, C.alignArticles(docs, 0));
+    assert.ok(csv.startsWith('﻿見出し,長崎県 五島市 五島市空家条例,長崎県 小値賀町 小値賀町空家条例\r\n'));
+    assert.ok(csv.includes('\r\n（協力要請）,,第４条　町長は、'), csv);
+    const quoted = C.toCsv([{ title: 'A' }], [{ caption: 'x', cells: [[{ text: '第１条　"引用"\n２　次の項' }]] }]);
+    assert.ok(quoted.includes('x,"第１条　""引用""\n２　次の項"'), quoted);
+  });
+
+  /* ---------------------------------------------------------------- */
+  await runTest('比較表の画面: ?ids= の例規を1回の問い合わせで取り、そろえた表・基準の切り替え・列を外すが動く', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b,c1-c,bad%20id', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const fetched = [];
+    const SAMPLE = {
+      'c1-a': { id: 'c1-a', title: '五島市空家等対策の推進に関する条例', city: '五島市', prefecture: '長崎県', municipality_type: '市', reiki_numbers: ['2015/10/01 条例第41号'], content: d1Body('五島市', GOTO) },
+      'c1-b': { id: 'c1-b', title: '小値賀町空家等対策の推進に関する条例', city: '小値賀町', prefecture: '長崎県', municipality_type: '町', reiki_numbers: ['2016/03/22 条例第24号'], content: [grBody(OJIKA)] },
+      'c1-c': { id: 'c1-c', title: '八幡浜市空家等対策の推進に関する条例', city: '八幡浜市', prefecture: '愛媛県', municipality_type: '市', reiki_numbers: ['2019/05/01 条例第1号'], content: grBody(YAWATAHAMA) }
+    };
+    w.chrome = { storage: { sync: { get: async () => ({ egovSettings: { fontFamily: 'mincho' } }) } } };
+    w.fetch = async (url) => {
+      fetched.push(String(url));
+      const q = decodeURIComponent(String(url));
+      const docs = Object.values(SAMPLE).filter(d => q.includes(`"${d.id}"`));
+      return { ok: true, status: 200, json: async () => ({ response: { numFound: docs.length, docs } }) };
+    };
+    w.history.replaceState = () => {};
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
+    const doc = w.document;
+
+    assert.strictEqual(fetched.length, 1, '問い合わせは1回');
+    assert.ok(fetched[0].startsWith('https://jorei.slis.doshisha.ac.jp/api/reiki/select?'), fetched[0]);
+    assert.ok(!decodeURIComponent(fetched[0]).includes('bad id'), '形の違うIDは問い合わせない');
+    const heads = Array.from(doc.querySelectorAll('thead .cmp-doc-title')).map(a => a.textContent);
+    eq(heads, ['五島市空家等対策の推進に関する条例', '小値賀町空家等対策の推進に関する条例', '八幡浜市空家等対策の推進に関する条例']);
+    assert.strictEqual(doc.querySelector('thead .cmp-doc-number').textContent, '平成27年10月1日 条例第41号');
+    assert.strictEqual(doc.querySelectorAll('thead .cmp-doc-number')[2].textContent, '令和元年5月1日 条例第1号');
+    assert.ok(doc.documentElement.style.getPropertyValue('--cmp-font').includes('BIZ UDMincho'), '設定のフォントを使う');
+    // 見出しの括弧を全角にそろえて表示する
+    const caps = Array.from(doc.querySelectorAll('tbody .cmp-cap-text')).map(s => s.textContent);
+    assert.ok(caps.includes('（設置）'), caps.join(' '));
+
+    // 行を開くと条文と違う字の印が出る
+    const row = Array.from(doc.querySelectorAll('tbody .cmp-row')).find(tr => tr.textContent.includes('（目的）'));
+    row.querySelector('.cmp-toggle').click();
+    const opened = Array.from(doc.querySelectorAll('tbody .cmp-row')).find(tr => tr.textContent.includes('（目的）'));
+    assert.ok(opened.classList.contains('is-open'));
+    assert.ok(opened.querySelectorAll('.cmp-art').length === 3);
+    assert.strictEqual(opened.querySelectorAll('td')[1].querySelectorAll('ins, del').length, 0, '市と町の違いだけなら印を付けない');
+
+    // 一部の例規にしかない条だけ
+    doc.getElementById('cmp-partial').checked = true;
+    doc.getElementById('cmp-partial').dispatchEvent(new w.Event('change'));
+    assert.ok(Array.from(doc.querySelectorAll('tbody .cmp-row')).every(tr => tr.classList.contains('is-partial')));
+    doc.getElementById('cmp-partial').checked = false;
+    doc.getElementById('cmp-partial').dispatchEvent(new w.Event('change'));
+
+    // 基準を替える
+    const select = doc.getElementById('cmp-base');
+    select.value = 'c1-b';
+    select.dispatchEvent(new w.Event('change'));
+    assert.strictEqual(doc.querySelector('thead .cmp-doc.is-base .cmp-doc-title').textContent, '小値賀町空家等対策の推進に関する条例');
+
+    // 列を外す
+    const removeBtn = Array.from(doc.querySelectorAll('thead .cmp-doc')).find(th => th.textContent.includes('八幡浜市')).querySelector('.cmp-remove');
+    removeBtn.click();
+    assert.strictEqual(doc.querySelectorAll('thead .cmp-doc').length, 2);
+    assert.strictEqual(fetched.length, 1, '列を外しても取り直さない');
+  });
+
+  await runTest('比較表の画面: 例規が2件未満なら問い合わせず、理由を出す', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a', runScripts: 'outside-only' });
+    const w = dom.window;
+    let calls = 0;
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.fetch = async () => { calls++; return { ok: true, json: async () => ({}) }; };
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    await wait(20);
+    assert.strictEqual(calls, 0);
+    assert.ok(w.document.getElementById('cmp-status').classList.contains('is-error'));
+  });
+
+  await runTest('CSV: 「=」「+」「-」「@」で始まる値は、表計算ソフトが数式として読まないよう頭に \' を付ける', () => {
+    const C = coreWindow().egovExt.compare;
+    const csv = C.toCsv([{ title: '=HYPERLINK("x")' }], [{ caption: '-1', cells: [[{ text: '@SUM(A1)' }]] }]);
+    assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`), csv);
+    assert.ok(csv.includes("'-1,'@SUM(A1)"), csv);
+  });
+
+  await runTest('比較表の画面: 差分は並べ直すまで使い回し、行を開け閉めしても計算し直さない', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const SAMPLE = [
+      { id: 'c1-a', title: '五島市空家条例', city: '五島市', prefecture: '長崎県', content: d1Body('五島市', GOTO) },
+      { id: 'c1-b', title: '小値賀町空家条例', city: '小値賀町', prefecture: '長崎県', content: grBody(OJIKA) }
+    ];
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.fetch = async () => ({ ok: true, status: 200, json: async () => ({ response: { docs: SAMPLE } }) });
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    const C = w.egovExt.compare;
+    const original = C.diffAgainstBase;
+    let calls = 0;
+    C.diffAgainstBase = function() { calls++; return original.apply(this, arguments); };
+    w.eval(fs.readFileSync(path.join(ROOT, 'js/compare.js'), 'utf8'));
+    for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
+    const doc = w.document;
+    doc.getElementById('cmp-expand').click();
+    const first = calls;
+    assert.ok(first > 0);
+    const toggle = () => Array.from(doc.querySelectorAll('.cmp-toggle')).find(b => b.textContent.includes('（目的）'));
+    toggle().click(); // 閉じる（すべて開くを解く）
+    toggle().click(); // 開く
+    assert.strictEqual(calls, first, '開け閉めでは計算し直さない');
+    const sel = doc.getElementById('cmp-base');
+    sel.value = 'c1-b';
+    sel.dispatchEvent(new w.Event('change'));
+    doc.getElementById('cmp-expand').click();
+    assert.ok(calls > first, '基準を替えたら計算し直す');
+  });
+
+  await runTest('背景処理: 比較表を押したタブと同じウィンドウの右隣に開き、送り元に返事をする', () => {
+    const created = [];
+    const responses = [];
+    let listener = null;
+    const chrome = {
+      runtime: { id: 'ext', getURL: (p) => `chrome-extension://ext/${p}`, onStartup: { addListener() {} }, onInstalled: { addListener() {} }, onMessage: { addListener: (fn) => { listener = fn; } } },
+      storage: { sync: { get() {} }, onChanged: { addListener() {} } },
+      action: { setIcon: () => Promise.resolve() },
+      tabs: { create: (opts) => { created.push(opts); return Promise.resolve({}); } }
+    };
+    new Function('chrome', fs.readFileSync(path.join(ROOT, 'js/background.js'), 'utf8'))(chrome);
+    const tab = { id: 7, index: 3, windowId: 2 };
+    listener({ type: 'EGOV_OPEN_COMPARE', ids: ['c1-a', 'c1-b', 'bad id'] }, { id: 'ext', tab }, (r) => responses.push(r));
+    eq(created, [{ url: 'chrome-extension://ext/compare.html?ids=c1-a,c1-b', windowId: 2, index: 4, openerTabId: 7 }]);
+    eq(responses, [{ ok: true }]);
+    // 他の拡張機能からのメッセージは受けない
+    listener({ type: 'EGOV_OPEN_COMPARE', ids: ['c1-a', 'c1-b'] }, { id: 'other', tab }, (r) => responses.push(r));
+    assert.strictEqual(created.length, 1);
+    // 1件だけなら開かない
+    listener({ type: 'EGOV_OPEN_COMPARE', ids: ['c1-a'] }, { id: 'ext', tab }, (r) => responses.push(r));
+    assert.strictEqual(created.length, 1);
+    eq(responses, [{ ok: true }, { ok: false }]);
+  });
+
+  /* ---------------------------------------------------------------- */
+  /** content_scripts を読み込んだ対象サイトの窓（入口のテスト用） */
+  async function entryWindow(url, bodyHtml, stored = []) {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body>${bodyHtml}</body></html>`, { url, runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const local = { egovCompareBasket: stored };
+    const sent = [];
+    const listeners = [];
+    w.chrome = {
+      storage: {
+        sync: { get: async () => ({}), set: async () => {} },
+        local: {
+          get: async () => ({ ...local }),
+          set: async (obj) => {
+            const old = local.egovCompareBasket;
+            Object.assign(local, obj);
+            listeners.forEach(fn => fn({ egovCompareBasket: { oldValue: old, newValue: obj.egovCompareBasket } }, 'local'));
+          }
+        },
+        onChanged: { addListener: (fn) => listeners.push(fn) }
+      },
+      runtime: { onMessage: { addListener() {} }, sendMessage: (msg) => sent.push(msg) }
+    };
+    w.fetch = async () => ({ ok: false, status: 599, json: async () => ({}) });
+    w.requestIdleCallback = undefined;
+    manifest.content_scripts[0].js.forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    await wait(30);
+    return { w, doc: w.document, local, sent };
+  }
+
+  const card = (id, title, place) => `<div class="reiki"><div class="columns reiki-title"><div class="column is-narrow is-7"><h1><a href="/reiki/${id}?keyword=x" target="_blank">${title}</a></h1></div><div class="column has-text-right"> 第10編：建設 </div></div><div class="reiki-content"><div>${place} <span>&nbsp;令和5年12月15日 条例第38号</span></div></div></div>`;
+
+  await runTest('入口（検索結果）: 各例規に「比較」のチェック欄を置き、選ぶとかごに入り、左下の欄から比較表を開く', async () => {
+    const { w, doc, local, sent } = await entryWindow('https://jorei.slis.doshisha.ac.jp/search?simple=x',
+      `<div class="result-list">${card('c2607-1-a', '萩市空家等対策の推進に関する条例', '山口県 萩市')}${card('c2607-2-b', '三次市空家等対策の推進に関する条例', '広島県&nbsp;三次市')}</div>`);
+    const checks = doc.querySelectorAll('.egov-ext-compare-check input');
+    assert.strictEqual(checks.length, 2);
+    assert.ok(!doc.getElementById('egov-ext-compare-bar'), 'かごが空なら欄を出さない');
+    checks[0].checked = true;
+    checks[0].dispatchEvent(new w.Event('change'));
+    checks[1].checked = true;
+    checks[1].dispatchEvent(new w.Event('change'));
+    await wait(10);
+    eq(local.egovCompareBasket, [
+      { id: 'c2607-1-a', title: '萩市空家等対策の推進に関する条例', place: '山口県 萩市' },
+      { id: 'c2607-2-b', title: '三次市空家等対策の推進に関する条例', place: '広島県 三次市' }
+    ]);
+    const bar = doc.getElementById('egov-ext-compare-bar');
+    assert.ok(bar && bar.textContent.includes('条文比較 2件'));
+    const open = bar.querySelector('.egov-ext-compare-bar-open');
+    assert.strictEqual(open.disabled, false);
+    open.click();
+    eq(sent, [{ type: 'EGOV_OPEN_COMPARE', ids: ['c2607-1-a', 'c2607-2-b'] }]);
+
+    // ページ送りで同じ要素の中身が別の例規に入れ替わったら、チェックも合わせ直す
+    const link = doc.querySelector('.reiki a');
+    link.setAttribute('href', '/reiki/c2607-9-z');
+    link.textContent = '別の例規';
+    await wait(250);
+    const first = doc.querySelector('.egov-ext-compare-check');
+    assert.strictEqual(first.dataset.id, 'c2607-9-z');
+    assert.strictEqual(first.querySelector('input').checked, false);
+  });
+
+  await runTest('入口（検索結果）: 8件選ぶと残りのチェック欄は選べない', async () => {
+    const stored = Array.from({ length: 8 }, (_, i) => ({ id: `c2607-0-${i}`, title: `例規${i}`, place: '' }));
+    const { doc } = await entryWindow('https://jorei.slis.doshisha.ac.jp/search?simple=x',
+      `<div class="result-list">${card('c2607-0-1', '例規1', 'A県 B市')}${card('c2607-9-9', '例規9', 'A県 C市')}</div>`, stored);
+    const [inBasket, other] = doc.querySelectorAll('.egov-ext-compare-check input');
+    assert.strictEqual(inBasket.checked, true);
+    assert.strictEqual(inBasket.disabled, false, '入っている例規は外せる');
+    assert.strictEqual(other.disabled, true);
+  });
+
+  await runTest('入口（本文）: 題名の下に「比較に加える」と、自治体名を外した題名で探すリンクを置く', async () => {
+    const page = `<div class="reiki-detail"><div class="title"><h1>三次市空家等対策の推進に関する条例</h1></div>
+      <div class="columns"><div class="column is-2 meta"><aside class="menu"><p class="menu-label"> 自治体 </p><ul class="menu-list"><li>広島県&nbsp;三次市</li></ul></aside></div>
+      <div id="content" class="column">${grBody(GOTO)}</div></div></div>`;
+    const { w, doc, local } = await entryWindow('https://jorei.slis.doshisha.ac.jp/reiki/c2607-342092-03230958', page,
+      [{ id: 'c2607-1-a', title: '萩市空家等対策の推進に関する条例', place: '山口県 萩市' }]);
+    const box = doc.querySelector('div.title > .egov-ext-compare-entry');
+    assert.ok(box, '題名の下に置く');
+    const find = box.querySelector('.egov-ext-compare-find');
+    assert.strictEqual(find.getAttribute('href'), `/search?simple=${encodeURIComponent('空家等対策の推進に関する条例')}`);
+    const add = box.querySelector('.egov-ext-compare-add');
+    assert.ok(add.textContent.includes('比較に加える'));
+    add.click();
+    await wait(10);
+    eq(local.egovCompareBasket[1], { id: 'c2607-342092-03230958', title: '三次市空家等対策の推進に関する条例', place: '広島県 三次市' });
+    assert.ok(box.querySelector('.egov-ext-compare-add').textContent.includes('比較に加えた'));
+    // 本文の処理（構造索引）は入口のボタンを行として拾わない
+    assert.ok(!doc.querySelector('#content .egov-ext-compare-entry'));
+    // 機能をオフにすると入口を消す
+    await w.egovExt.setupCompareEntry({ global: true, compare: false });
+    assert.ok(!doc.querySelector('.egov-ext-compare-entry'));
+    assert.ok(!doc.getElementById('egov-ext-compare-bar'));
+  });
+
+  console.log(`\n${passedTests}/${totalTests} 件成功`);
+  if (passedTests !== totalTests) process.exitCode = 1;
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});

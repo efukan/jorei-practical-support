@@ -335,7 +335,11 @@ async function main() {
         'css/options.css',
         'js/popup.js',
         'js/options.js',
-        'js/background.js'
+        'js/background.js',
+        'compare.html',
+        'css/compare.css',
+        'js/compare.js',
+        'icons/icon.svg'
       ];
 
       manifest.content_scripts.forEach(cs => {
@@ -358,7 +362,8 @@ async function main() {
         'package.json',
         'package-lock.json',
         'scripts/',
-        'CHROMEWEBSTORE.md'
+        'CHROMEWEBSTORE.md',
+        '.claude/'
       ];
 
       forbiddenPatterns.forEach(pat => {

@@ -2136,3 +2136,183 @@ body .egov-ext-related-reiki:focus-visible {
 .egov-ext-sidebar-item.is-parent summary .egov-ext-sidebar-source-badge {
   background: #f1ecf7;
 }
+
+/* ----- 26. 条文比較表の入口 (compare_entry.js) -----
+   検索結果の「比較」のチェック欄、本文の題名の下のボタン、画面の左下の欄。
+   右下の状態バッジと重ならないよう、欄は左下に置く。 */
+.egov-ext-compare-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 8px;
+  padding: 1px 8px 1px 5px;
+  border: 1px solid #b7d7d3;
+  border-radius: 999px;
+  background: #f3faf9;
+  color: #0f766e;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  vertical-align: 0.2em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.egov-ext-compare-check input {
+  margin: 0;
+  accent-color: #0f766e;
+  cursor: pointer;
+}
+
+.egov-ext-compare-check:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.egov-ext-compare-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 4px 0 6px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+}
+
+.egov-ext-compare-add {
+  padding: 3px 12px;
+  border: 1px solid #0f766e;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0f766e;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.egov-ext-compare-add:hover:not(:disabled),
+.egov-ext-compare-add:focus-visible {
+  background: #e6f4f2;
+}
+
+.egov-ext-compare-add.is-added {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.egov-ext-compare-add:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.egov-ext-compare-find {
+  color: #0f766e;
+  text-decoration: underline;
+}
+
+#egov-ext-compare-bar {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  max-width: min(440px, calc(100vw - 32px));
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  color: #1f2933;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+}
+
+.egov-ext-compare-bar-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+}
+
+.egov-ext-compare-bar-head button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #c9d3d9;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1f2933;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.egov-ext-compare-bar-head .egov-ext-compare-bar-open {
+  border-color: #0f766e;
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.egov-ext-compare-bar-head .egov-ext-compare-bar-open:disabled {
+  border-color: #c9d3d9;
+  background: #eef1f3;
+  color: #8a96a0;
+  cursor: not-allowed;
+}
+
+.egov-ext-compare-bar-list {
+  max-height: 40vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 6px 6px;
+  border-top: 1px solid #e3e8eb;
+  list-style: none;
+}
+
+.egov-ext-compare-bar-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 4px;
+  border-bottom: 1px solid #f0f2f4;
+}
+
+.egov-ext-compare-bar-list a {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #1f2933;
+  text-decoration: none;
+}
+
+.egov-ext-compare-bar-list a:hover {
+  text-decoration: underline;
+}
+
+.egov-ext-compare-bar-place {
+  flex: none;
+  color: #5f6b76;
+}
+
+.egov-ext-compare-bar-remove {
+  flex: none;
+  border: 0;
+  background: none;
+  color: #8a96a0;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.egov-ext-compare-bar-remove:hover {
+  color: #b42318;
+}
+
+.egov-ext-compare-bar-list .egov-ext-compare-bar-note {
+  border-bottom: 0;
+  color: #5f6b76;
+}
+
+@media print {
+  #egov-ext-compare-bar,
+  .egov-ext-compare-entry,
+  .egov-ext-compare-check {
+    display: none !important;
+  }
+}

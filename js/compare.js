@@ -1,0 +1,385 @@
+/**
+ * compare.js
+ *
+ * 条文比較表の画面（compare.html）。
+ * URL の ?ids=（例規のIDをカンマ区切り）の例規を、条例Webアーカイブの Solr から1回で取り、
+ * 条の見出しでそろえた表にする。そろえ方・差分・CSV は compare_core.js。
+ *
+ * 通信は条例Webアーカイブ（同じ大学のサーバー）への問い合わせ1回だけ。この画面を開いたとき（利用者が
+ * 「比較表を開く」を押したとき）にだけ取りに行く。
+ */
+
+(function(ext) {
+  const C = ext.compare;
+  const ORIGIN = 'https://jorei.slis.doshisha.ac.jp';
+  const ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+
+  const state = {
+    docs: [],        // 表の列の元の並び
+    baseId: null,
+    rows: [],        // 列の並び（基準が先頭）でそろえた行
+    columns: [],     // 列の並び（docs の要素）
+    open: new Set(), // 開いている行（行の番号）
+    diffCache: new Map(), // 'row:col' → 差分（並べ直すまで使い回す。行を開け閉めするたびに計算し直さない）
+    allOpen: false,
+    showDiff: true,
+    onlyPartial: false
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  /* ------------------------------------------------------------------ */
+  /* 読み込み                                                            */
+  /* ------------------------------------------------------------------ */
+
+  function readIds() {
+    const raw = new URLSearchParams(location.search).get('ids') || '';
+    const seen = new Set();
+    return raw.split(',').map(s => s.trim()).filter(id => {
+      if (!ID_REGEX.test(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    }).slice(0, C.MAX_DOCS);
+  }
+
+  function writeIds(ids) {
+    const url = new URL(location.href);
+    url.searchParams.set('ids', ids.join(','));
+    history.replaceState(null, '', url.toString());
+  }
+
+  /** 「2015/09/29 条例第36号」→「平成27年9月29日 条例第36号」 */
+  function formatReikiNumber(raw) {
+    const m = String(raw || '').match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})\s*(.*)$/);
+    if (!m) return String(raw || '');
+    const y = +m[1];
+    const mo = +m[2];
+    const d = +m[3];
+    const ymd = y * 10000 + mo * 100 + d;
+    const eras = [[20190501, 2018, '令和'], [19890108, 1988, '平成'], [19261225, 1925, '昭和'], [19120730, 1911, '大正']];
+    const era = eras.find(e => ymd >= e[0]);
+    const year = era ? `${era[2]}${y - era[1] === 1 ? '元' : y - era[1]}年` : `${y}年`;
+    return `${year}${mo}月${d}日 ${m[4]}`.trim();
+  }
+
+  async function fetchDocs(ids) {
+    const params = new URLSearchParams({
+      wt: 'json',
+      rows: String(ids.length),
+      fl: 'id,title,city,prefecture,municipality_type,reiki_numbers,content',
+      q: `id:(${ids.map(id => `"${id}"`).join(' OR ')})`
+    });
+    const res = await ext.fetchWithRetry(`${ORIGIN}/api/reiki/select?${params.toString()}`);
+    if (!res.ok) throw new Error(`条例Webアーカイブから応答を得られませんでした（${res.status}）`);
+    const data = await res.json();
+    return (data && data.response && data.response.docs) || [];
+  }
+
+  function toDoc(raw) {
+    const content = Array.isArray(raw.content) ? raw.content.join('') : (raw.content || '');
+    const parsed = new DOMParser().parseFromString(content, 'text/html');
+    parsed.querySelectorAll('script, style, img, iframe, object, embed, link').forEach(el => el.remove());
+    const city = raw.city || '';
+    const prefecture = raw.prefecture || '';
+    const isPrefecture = !city || city === prefecture || /都道府県|^[都道府県]$/.test(raw.municipality_type || '');
+    const numbers = Array.isArray(raw.reiki_numbers) ? raw.reiki_numbers : (raw.reiki_numbers ? [raw.reiki_numbers] : []);
+    return {
+      id: raw.id,
+      title: raw.title || raw.id,
+      place: [prefecture, city !== prefecture ? city : ''].filter(Boolean).join(' '),
+      names: isPrefecture ? [prefecture] : [city],
+      number: numbers.length ? formatReikiNumber(numbers[0]) : '',
+      articles: C.readArticles(parsed.body)
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 表                                                                  */
+  /* ------------------------------------------------------------------ */
+
+  function realign() {
+    const base = state.docs.find(d => d.id === state.baseId) || state.docs[0];
+    state.baseId = base ? base.id : null;
+    state.columns = base ? [base].concat(state.docs.filter(d => d !== base)) : [];
+    state.rows = C.alignArticles(state.columns, 0);
+    state.open = new Set();
+    state.allOpen = false;
+    state.diffCache = new Map();
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  /** 見出しの括弧を全角にそろえて表示する（「(目的)」→「（目的）」） */
+  function displayCaption(caption) {
+    return String(caption || '').replace(/^\(/, '（').replace(/\)$/, '）');
+  }
+
+  /**
+   * セルの条文。両方とも1条なら頭の条番号を除いた本文どうしを比べ、条番号は別に太字で出す。
+   * どちらかが共通見出しで2条以上なら、条番号ごとの全文どうしを比べる（片方だけ番号を除くと番号が違う字になる）。
+   * @param {Object[]} arts
+   * @param {boolean} withLabels
+   */
+  function cellText(arts, withLabels) {
+    return withLabels ? arts.map(a => a.text).join('\n') : arts[0].body;
+  }
+
+  function renderCellBody(td, arts, baseArts, colIdx, rowIdx) {
+    const withLabels = arts.length > 1 || (colIdx > 0 && baseArts && baseArts.length > 1);
+    const box = el('div', 'cmp-art');
+    if (!withLabels) {
+      box.appendChild(el('span', 'cmp-art-label', arts[0].label));
+      box.appendChild(document.createTextNode('　'));
+    }
+    const text = cellText(arts, withLabels);
+    if (state.showDiff && colIdx > 0 && baseArts) {
+      const key = `${rowIdx}:${colIdx}`;
+      let segs = state.diffCache.get(key);
+      if (!segs) {
+        const names = state.columns[0].names.concat(state.columns[colIdx].names);
+        segs = C.diffAgainstBase(cellText(baseArts, withLabels), text, names);
+        state.diffCache.set(key, segs);
+      }
+      if (segs.dissimilar) td.appendChild(el('div', 'cmp-dissimilar', '基準と書きぶりが大きく違うため、色を付けていません'));
+      segs.forEach(seg => {
+        if (seg.type === 'same') box.appendChild(document.createTextNode(seg.text));
+        else box.appendChild(el(seg.type === 'added' ? 'ins' : 'del', null, seg.text));
+      });
+    } else {
+      box.appendChild(document.createTextNode(text));
+    }
+    td.appendChild(box);
+  }
+
+  function buildHeader() {
+    const thead = el('thead');
+    const tr = el('tr');
+    tr.appendChild(el('th', 'cmp-cap cmp-corner', '見出し'));
+    state.columns.forEach((doc, i) => {
+      const th = el('th', i === 0 ? 'cmp-doc is-base' : 'cmp-doc');
+      th.scope = 'col';
+      if (doc.place) th.appendChild(el('div', 'cmp-doc-place', doc.place));
+      const a = el('a', 'cmp-doc-title', doc.title);
+      a.href = `${ORIGIN}/reiki/${encodeURIComponent(doc.id)}`;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      th.appendChild(a);
+      if (doc.number) th.appendChild(el('div', 'cmp-doc-number', doc.number));
+      const tools = el('div', 'cmp-doc-tools');
+      if (i === 0) {
+        tools.appendChild(el('span', 'cmp-base-badge', '基準'));
+      } else {
+        const b = el('button', 'cmp-mini', '基準にする');
+        b.type = 'button';
+        b.addEventListener('click', () => setBase(doc.id));
+        tools.appendChild(b);
+      }
+      if (state.docs.length > 2) {
+        const x = el('button', 'cmp-mini cmp-remove', '外す');
+        x.type = 'button';
+        x.title = 'この例規を比較表から外す';
+        x.addEventListener('click', () => removeDoc(doc.id));
+        tools.appendChild(x);
+      }
+      th.appendChild(tools);
+      tr.appendChild(th);
+    });
+    thead.appendChild(tr);
+    return thead;
+  }
+
+  function buildRow(row, rowIdx) {
+    const tr = el('tr', 'cmp-row');
+    const filled = row.cells.filter(Boolean).length;
+    const isOpen = state.allOpen || state.open.has(rowIdx);
+    if (filled < row.cells.length) tr.classList.add('is-partial');
+    if (isOpen) tr.classList.add('is-open');
+
+    const th = el('th', 'cmp-cap');
+    th.scope = 'row';
+    const btn = el('button', 'cmp-toggle');
+    btn.type = 'button';
+    btn.setAttribute('aria-expanded', String(isOpen));
+    btn.appendChild(el('span', 'cmp-caret', isOpen ? '▾' : '▸'));
+    const firstArts = row.cells.find(Boolean);
+    const caption = displayCaption(row.caption) || (firstArts ? `${firstArts[0].label}（見出しなし）` : '（見出しなし）');
+    btn.appendChild(el('span', 'cmp-cap-text', caption));
+    btn.addEventListener('click', () => {
+      if (state.allOpen) {
+        state.allOpen = false;
+        state.rows.forEach((_, k) => { if (k !== rowIdx) state.open.add(k); });
+      } else if (state.open.has(rowIdx)) {
+        state.open.delete(rowIdx);
+      } else {
+        state.open.add(rowIdx);
+      }
+      render();
+    });
+    th.appendChild(btn);
+    th.appendChild(el('span', 'cmp-count', `${filled}/${row.cells.length}`));
+    tr.appendChild(th);
+
+    row.cells.forEach((arts, colIdx) => {
+      const td = el('td', colIdx === 0 ? 'cmp-cell is-base' : 'cmp-cell');
+      if (!arts) {
+        td.classList.add('is-empty');
+        td.appendChild(el('span', 'cmp-none', '－'));
+        td.title = 'この例規には、この見出しの条がありません';
+      } else if (!isOpen) {
+        const labels = arts.map(a => a.label).join('・');
+        const own = arts[0].caption && row.caption && C.normalizeCaption(arts[0].caption) !== row.captionKey ? ` ${displayCaption(arts[0].caption)}` : '';
+        td.appendChild(el('span', 'cmp-label', labels + own));
+      } else {
+        const own = arts[0].caption && row.caption && C.normalizeCaption(arts[0].caption) !== row.captionKey ? displayCaption(arts[0].caption) : '';
+        if (own) td.appendChild(el('div', 'cmp-own-caption', own));
+        renderCellBody(td, arts, row.cells[0], colIdx, rowIdx);
+      }
+      tr.appendChild(td);
+    });
+    return tr;
+  }
+
+  function render() {
+    const scroll = $('cmp-scroll');
+    const keepLeft = scroll.scrollLeft;
+    scroll.textContent = '';
+    if (state.columns.length === 0) return;
+
+    const table = el('table', 'cmp-table');
+    table.style.setProperty('--cmp-cols', String(state.columns.length));
+    table.appendChild(buildHeader());
+    const tbody = el('tbody');
+    let shown = 0;
+    state.rows.forEach((row, idx) => {
+      if (state.onlyPartial && row.cells.every(Boolean)) return;
+      tbody.appendChild(buildRow(row, idx));
+      shown++;
+    });
+    if (shown === 0) {
+      const tr = el('tr');
+      const td = el('td', 'cmp-empty-msg', 'すべての例規にそろっている条だけでした。');
+      td.colSpan = state.columns.length + 1;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    scroll.appendChild(table);
+    scroll.scrollLeft = keepLeft;
+
+    $('cmp-expand').textContent = state.allOpen ? 'すべて閉じる' : 'すべて開く';
+    const select = $('cmp-base');
+    select.textContent = '';
+    state.docs.forEach(d => {
+      const opt = el('option', null, (d.place ? `${d.place}　` : '') + d.title);
+      opt.value = d.id;
+      if (d.id === state.baseId) opt.selected = true;
+      select.appendChild(opt);
+    });
+    $('cmp-status').textContent = `${state.docs.length}件の例規を ${state.rows.length}行にそろえました。`;
+  }
+
+  function setBase(id) {
+    state.baseId = id;
+    realign();
+    render();
+  }
+
+  function removeDoc(id) {
+    state.docs = state.docs.filter(d => d.id !== id);
+    writeIds(state.docs.map(d => d.id));
+    realign();
+    render();
+  }
+
+  function downloadCsv() {
+    const csv = C.toCsv(state.columns, state.rows);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const now = new Date();
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    a.href = url;
+    a.download = `条文比較表_${stamp}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 起動                                                                */
+  /* ------------------------------------------------------------------ */
+
+  async function applyFont() {
+    try {
+      const got = await chrome.storage.sync.get('egovSettings');
+      const ff = got && got.egovSettings && got.egovSettings.fontFamily;
+      const family = ext.READING_FONT_FAMILIES[ff || 'ud-gothic'];
+      if (family) document.documentElement.style.setProperty('--cmp-font', family);
+    } catch (e) {
+      // 設定が読めなくても既定のフォントで表示する
+    }
+  }
+
+  function showError(message) {
+    const status = $('cmp-status');
+    status.textContent = message;
+    status.classList.add('is-error');
+  }
+
+  async function start() {
+    applyFont();
+    const ids = readIds();
+    if (ids.length < 2) {
+      showError('比べる例規が2件以上ありません。検索結果のチェック欄、または例規の画面の「比較に加える」で2件以上選んでから開いてください。');
+      return;
+    }
+    let raws;
+    try {
+      raws = await fetchDocs(ids);
+    } catch (e) {
+      console.debug('egov-ext: 比較する例規を取得できませんでした:', e);
+      showError(`例規を読み込めませんでした。${e && e.message ? e.message : ''} 時間をおいてこの画面を読み込み直してください。`);
+      return;
+    }
+    const byId = new Map(raws.map(r => [r.id, r]));
+    const missing = ids.filter(id => !byId.has(id));
+    state.docs = ids.filter(id => byId.has(id)).map(id => toDoc(byId.get(id)));
+    if (state.docs.length < 2) {
+      showError('比べられる例規が2件未満でした（条例Webアーカイブに見つからない例規がありました）。');
+      return;
+    }
+    state.baseId = state.docs[0].id;
+    realign();
+
+    $('cmp-toolbar').hidden = false;
+    $('cmp-legend').hidden = false;
+    $('cmp-note').hidden = false;
+    if (missing.length) {
+      $('cmp-note').textContent += ` 見つからなかった例規: ${missing.join('、')}`;
+    }
+    $('cmp-base').addEventListener('change', (e) => setBase(e.target.value));
+    $('cmp-diff').addEventListener('change', (e) => { state.showDiff = e.target.checked; $('cmp-legend').hidden = !state.showDiff; render(); });
+    $('cmp-partial').addEventListener('change', (e) => { state.onlyPartial = e.target.checked; render(); });
+    $('cmp-expand').addEventListener('click', () => {
+      state.allOpen = !state.allOpen;
+      state.open = new Set();
+      render();
+    });
+    $('cmp-csv').addEventListener('click', downloadCsv);
+    document.title = `条文比較表（${state.docs.length}件） - 条例Webアーカイブひもとき`;
+    render();
+  }
+
+  // テスト用の公開
+  ext.compareView = { formatReikiNumber, readIds, toDoc, state, realign, render };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+
+})(window.egovExt);

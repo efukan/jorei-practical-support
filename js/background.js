@@ -45,3 +45,25 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
     }
   }
 });
+
+// 条文比較表を新しいタブで開く（compare_entry.js の「比較表を開く」から）。
+// 拡張機能の画面はページの中から直接は開けない（web_accessible_resources にしない）ので、ここで開く。
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (!request || request.type !== 'EGOV_OPEN_COMPARE' || !Array.isArray(request.ids)) return;
+  // 送り元は対象サイトの content script だけ
+  if (!sender || sender.id !== chrome.runtime.id) return;
+  const ids = request.ids.filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)).slice(0, 8);
+  if (ids.length < 2) {
+    sendResponse({ ok: false });
+    return;
+  }
+  const url = chrome.runtime.getURL(`compare.html?ids=${ids.join(',')}`);
+  const opts = { url };
+  // 押したタブと同じウィンドウの、そのタブの右隣に開く
+  if (sender.tab && typeof sender.tab.windowId === 'number') opts.windowId = sender.tab.windowId;
+  if (sender.tab && typeof sender.tab.index === 'number') opts.index = sender.tab.index + 1;
+  if (sender.tab && typeof sender.tab.id === 'number') opts.openerTabId = sender.tab.id;
+  chrome.tabs.create(opts).catch(e => console.debug('egov-ext: 比較表のタブを開けませんでした:', e));
+  // 返事をしないと、送り元の sendMessage が「応答の前に接続が閉じた」で失敗する
+  sendResponse({ ok: true });
+});

@@ -1,0 +1,464 @@
+/**
+ * compare_core.js
+ *
+ * 条文比較表の中身を作る処理（画面を持たない）。
+ * 比較表の画面（compare.html / compare.js）と、検索結果・本文画面の入口（compare_entry.js）の両方から使う。
+ *
+ * 複数の自治体の例規を、条の見出し（「（目的）」「（市の責務）」）でそろえて1つの表にする。
+ * 1. 本文を構造索引（local_ref.js の buildIndex）で条に分ける。
+ * 2. 見出しを比べられる形にする（「市の責務」と「町の責務」、「市民等の役割」と「町民等の役割」を同じにする）。
+ * 3. 基準の例規の条の並びを行にし、他の例規の条を、見出しが同じ行 → 見出し・条文が似ている行 → 前の条の次、の順に置く。
+ * 4. 開いた行では、基準の例規と違う字に色を付ける（自治体名や「市」「町」の違いは数えない）。
+ */
+
+window.egovExt = window.egovExt || {};
+
+(function(ext) {
+  const compare = ext.compare = ext.compare || {};
+
+  /** 一度に比べる例規の数の上限（条例DBへの問い合わせと表の幅を抑える） */
+  compare.MAX_DOCS = 8;
+
+  /** 見出しの似ている度合い・条文の似ている度合いが、この値以上なら同じ行に置く */
+  compare.SIMILARITY_THRESHOLD = 0.5;
+
+  /** 条文の差分を取る字数の上限（字数の積）。これを超える条は色を付けない（計算が重くなるため） */
+  const DIFF_CELL_LIMIT = 4000000;
+
+  /* ------------------------------------------------------------------ */
+  /* 題名・自治体名                                                       */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * 題名から頭の自治体名を外す（「萩市空家等対策の推進に関する条例」→「空家等対策の推進に関する条例」）。
+   * 他の自治体の同じ題名の例規を探すときに使う。外せなければ題名のまま。
+   * @param {string} title
+   * @param {string[]} names - 自治体名の候補（「萩市」「山口県」）
+   * @returns {string}
+   */
+  compare.stripMunicipality = function(title, names) {
+    const t = String(title || '').replace(/^[○◯〇\s　]+/, '').trim();
+    const sorted = (names || []).filter(Boolean).map(n => String(n).trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+    for (const name of sorted) {
+      if (t.startsWith(name) && t.length - name.length >= 2) return t.slice(name.length);
+    }
+    return t;
+  };
+
+  /**
+   * 条例DBの「広島県 三次市」のような所在の表示から、自治体名の候補を取る。
+   * @param {string} place
+   * @returns {string[]}
+   */
+  compare.namesFromPlace = function(place) {
+    return String(place || '').split(/[\s　]+/).map(s => s.trim()).filter(Boolean);
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 見出しの正規化                                                       */
+  /* ------------------------------------------------------------------ */
+
+  /** 自治体そのものを指す1字（「市の責務」の「市」）。都道府県は頭にあるときだけ */
+  const SELF_CITY_REGEX = /(?<=^|の|と|、|，|・|及び|並びに)(市|町|村|区)(?=長|民|議会|の|が|は|等|及び|並びに|、|，|・|$)/g;
+  const SELF_PREF_REGEX = /^(都|道|府|県)(?=民|議会|の|が|は|等|及び|並びに|、|，|・|$)/;
+
+  /**
+   * 見出しを比べるための鍵にする。括弧・空白を外し、全角・半角をそろえ、自治体を指す字を「自治体」にそろえ、
+   * 末尾の「等」を外す（「立入調査」と「立入調査等」を同じにする）。
+   * @param {string} caption - 「（市の責務）」
+   * @returns {string}
+   */
+  compare.normalizeCaption = function(caption) {
+    let s = String(caption || '').normalize('NFKC');
+    s = s.replace(/[\s　]+/g, '');
+    s = s.replace(/^[(（]/, '').replace(/[)）]$/, '');
+    s = s.replace(/知事|市長|町長|村長|区長/g, '首長');
+    s = s.replace(SELF_PREF_REGEX, '自治体');
+    s = s.replace(SELF_CITY_REGEX, '自治体');
+    s = s.replace(/(?:について|に関すること|等)$/, '');
+    return s;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 似ている度合い（2字の組の一致率）                                     */
+  /* ------------------------------------------------------------------ */
+
+  function bigrams(text, limit) {
+    const s = String(text || '').normalize('NFKC').replace(/[\s　、。，．,.「」（）()]/g, '').slice(0, limit || 600);
+    const set = new Map();
+    for (let i = 0; i < s.length - 1; i++) {
+      const g = s.substr(i, 2);
+      set.set(g, (set.get(g) || 0) + 1);
+    }
+    return { set, size: Math.max(0, s.length - 1) };
+  }
+
+  /**
+   * 2つの文の似ている度合い（Dice 係数。0〜1）。
+   * @param {string|Object} a - 文、または bigrams() の結果
+   * @param {string|Object} b
+   * @returns {number}
+   */
+  compare.similarity = function(a, b) {
+    const A = typeof a === 'string' ? bigrams(a) : a;
+    const B = typeof b === 'string' ? bigrams(b) : b;
+    if (!A || !B || A.size === 0 || B.size === 0) return 0;
+    let common = 0;
+    A.set.forEach((n, g) => {
+      const m = B.set.get(g);
+      if (m) common += Math.min(n, m);
+    });
+    return (2 * common) / (A.size + B.size);
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 本文を条に分ける                                                     */
+  /* ------------------------------------------------------------------ */
+
+  /** 行の文字列（前後の空白を除き、行の中の改行・タブを詰める） */
+  function rowText(el) {
+    return String(el.textContent || '').replace(/[\r\n\t]+/g, '').trim();
+  }
+
+  /**
+   * 例規集のシステムの部品（d1-law 形式の条ごとの「改正注記　条沿革」の行。`span#dbase_tag_list_N` を含む div）を取り除く。
+   * 条例DBの画面では見えないが、Solr の本文にはそのまま入っていて、条文に字が混ざる。
+   * @param {Element} container
+   */
+  function removeSiteWidgets(container) {
+    container.querySelectorAll('span[id^="dbase_tag_list"]').forEach(span => {
+      const holder = span.parentElement;
+      if (holder && holder !== container && holder.tagName === 'DIV' && !/^[hl]/.test(holder.id || '')) holder.remove();
+      else span.remove();
+    });
+  }
+
+  /** 条の頭の「第５条」「第５条の２」と、その後ろの空白 */
+  const ARTICLE_LABEL_HEAD = /^(?:第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９〇一二三四五六七八九十百千]+)*)[\s　]*/;
+
+  /**
+   * 例規の本文を条の並びにする（本則の条だけ。附則・別表は含めない）。
+   * 見出しが無い条は、例規の多くの条に見出しがあるなら前の条の見出しを引き継ぐ（共通見出し）。
+   * そうでなければ見出しなしとして扱う。
+   * @param {Element} container - 本文の器（DOMParser で読んだ文書の body でよい）
+   * @returns {{ label: string, key: string, caption: string, captionKey: string, text: string, body: string }[]}
+   */
+  compare.readArticles = function(container) {
+    if (!container || !ext._localRefInternals || !ext.collectLeafBlocks) return [];
+    removeSiteWidgets(container);
+    const lines = ext.collectLeafBlocks(container, { isPartialTarget: true });
+    const index = ext._localRefInternals.buildIndex(lines);
+    const list = index.realms.get('m') || [];
+    const captioned = list.filter(a => a.caption).length;
+    const inheritCaptions = list.length > 0 && captioned / list.length >= 0.5;
+
+    let lastCaption = '';
+    return list.map(article => {
+      let caption = article.caption || '';
+      let inherited = false;
+      if (!caption && inheritCaptions && lastCaption) {
+        caption = lastCaption;
+        inherited = true;
+      }
+      if (article.caption) lastCaption = article.caption;
+      const texts = article.rows.filter(r => !r.caption && !r.note).map(r => rowText(r.el)).filter(Boolean);
+      const text = texts.join('\n');
+      return {
+        label: article.label,
+        key: article.key,
+        caption,
+        inheritedCaption: inherited,
+        captionKey: caption ? compare.normalizeCaption(caption) : '',
+        text,
+        // 差分・似ている度合いに使う、頭の「第５条」を除いた条文
+        body: text.replace(ARTICLE_LABEL_HEAD, '')
+      };
+    });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 条をそろえる                                                         */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * 1つの例規の条を「行の単位」にまとめる。同じ見出しが続く条（共通見出しの条）は1つの単位にする。
+   * @param {Object[]} articles - readArticles() の結果
+   * @returns {{ captionKey: string, caption: string, articles: Object[], grams: Object }[]}
+   */
+  function groupArticles(articles) {
+    const groups = [];
+    articles.forEach(a => {
+      const last = groups[groups.length - 1];
+      if (last && a.captionKey && last.captionKey === a.captionKey && a.inheritedCaption) {
+        last.articles.push(a);
+      } else {
+        groups.push({ captionKey: a.captionKey, caption: a.caption, articles: [a] });
+      }
+    });
+    groups.forEach(g => {
+      g.grams = bigrams(g.articles.map(a => a.body).join(''));
+      g.captionGrams = g.captionKey ? bigrams(g.captionKey) : null;
+    });
+    return groups;
+  }
+
+  /**
+   * 複数の例規の条を、見出しでそろえた行にする。
+   * @param {{ articles: Object[] }[]} docs - 例規の並び（表の列の順）
+   * @param {number} [baseIndex=0] - 基準の例規（行の並びをこの例規の条の順にする）
+   * @returns {{ caption: string, captionKey: string, cells: (Object[]|null)[] }[]} 行。cells[i] は docs[i] の条（無ければ null）
+   */
+  compare.alignArticles = function(docs, baseIndex = 0) {
+    const n = docs.length;
+    const rows = [];
+    if (n === 0) return rows;
+    const base = Math.min(Math.max(0, baseIndex), n - 1);
+    const order = [base].concat(docs.map((_, i) => i).filter(i => i !== base));
+    const groupsOf = docs.map(d => groupArticles(d.articles || []));
+
+    const newRow = (g, docIdx) => {
+      const row = { caption: g.caption, captionKey: g.captionKey, captionGrams: g.captionGrams, grams: g.grams, cells: new Array(n).fill(null) };
+      row.cells[docIdx] = g.articles;
+      return row;
+    };
+
+    order.forEach((docIdx, orderPos) => {
+      const groups = groupsOf[docIdx];
+      if (orderPos === 0) {
+        groups.forEach(g => rows.push(newRow(g, docIdx)));
+        return;
+      }
+      const placed = new Array(groups.length).fill(null); // 置いた行
+
+      // 1. 見出しが同じ行。同じ見出しが行・条のどちらかに2つ以上ある（「（委任）」が章ごとにある等）ときは、
+      //    条文がより似ている組から順に決める
+      const byKey = new Map();
+      groups.forEach((g, gi) => {
+        if (!g.captionKey) return;
+        if (!byKey.has(g.captionKey)) byKey.set(g.captionKey, []);
+        byKey.get(g.captionKey).push(gi);
+      });
+      byKey.forEach((gis, key) => {
+        const free = rows.filter(r => r.captionKey === key && !r.cells[docIdx]);
+        if (free.length === 0) return;
+        if (gis.length === 1 && free.length === 1) {
+          free[0].cells[docIdx] = groups[gis[0]].articles;
+          placed[gis[0]] = free[0];
+          return;
+        }
+        const pairs = [];
+        gis.forEach(gi => free.forEach(r => pairs.push({ gi, r, sim: compare.similarity(groups[gi].grams, r.grams) })));
+        pairs.sort((x, y) => y.sim - x.sim);
+        pairs.forEach(({ gi, r }) => {
+          if (placed[gi] || r.cells[docIdx]) return;
+          r.cells[docIdx] = groups[gi].articles;
+          placed[gi] = r;
+        });
+      });
+
+      // 2. 見出し・条文が似ている行（いちばん似ている行。基準の値以上のときだけ）
+      groups.forEach((g, gi) => {
+        if (placed[gi]) return;
+        let best = null;
+        let bestScore = compare.SIMILARITY_THRESHOLD;
+        rows.forEach(r => {
+          if (r.cells[docIdx]) return;
+          const textSim = compare.similarity(g.grams, r.grams);
+          const capSim = g.captionGrams && r.captionGrams ? compare.similarity(g.captionGrams, r.captionGrams) : null;
+          // 見出しが両方にあれば見出しと条文を半々で、どちらかに無ければ条文だけで見る
+          const score = capSim === null ? textSim : (capSim + textSim) / 2;
+          if (score >= bestScore) {
+            best = r;
+            bestScore = score;
+          }
+        });
+        if (best) {
+          best.cells[docIdx] = g.articles;
+          placed[gi] = best;
+        }
+      });
+
+      // 3. どこにも合わない条は、この例規の前の条の行の次に新しい行を作る（前が無ければ次の条の行の前）
+      groups.forEach((g, gi) => {
+        if (placed[gi]) return;
+        const row = newRow(g, docIdx);
+        let at = -1;
+        for (let k = gi - 1; k >= 0; k--) {
+          if (placed[k]) { at = rows.indexOf(placed[k]) + 1; break; }
+        }
+        if (at === -1) {
+          for (let k = gi + 1; k < groups.length; k++) {
+            if (placed[k]) { at = rows.indexOf(placed[k]); break; }
+          }
+        }
+        if (at === -1) at = rows.length;
+        rows.splice(at, 0, row);
+        placed[gi] = row;
+      });
+    });
+
+    return rows.map(r => ({ caption: r.caption, captionKey: r.captionKey, cells: r.cells }));
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 違う字（基準の例規と比べる）                                           */
+  /* ------------------------------------------------------------------ */
+
+  function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /**
+   * 差分の単位に分ける。自治体名は1つの単位（どの自治体名も同じとみなす）、それ以外は1字ずつ。
+   * 「市」「町」「村」「区」は互いに同じ、「，」「．」は「、」「。」と同じとみなす。
+   */
+  function tokenize(text, names) {
+    const tokens = [];
+    const list = (names || []).filter(s => s && s.length >= 2).sort((a, b) => b.length - a.length);
+    const re = list.length ? new RegExp(list.map(escapeRegExp).join('|'), 'g') : null;
+    const s = String(text || '');
+    let pos = 0;
+    const pushChars = (str) => {
+      for (const ch of str) {
+        let k = ch.normalize('NFKC');
+        if (/^[市町村区]$/.test(k)) k = '〓市';
+        else if (k === ',') k = '、';
+        else if (k === '.') k = '。';
+        tokens.push({ t: ch, k });
+      }
+    };
+    if (re) {
+      let m;
+      while ((m = re.exec(s)) !== null) {
+        pushChars(s.slice(pos, m.index));
+        tokens.push({ t: m[0], k: '〓自治体名' });
+        pos = m.index + m[0].length;
+      }
+    }
+    pushChars(s.slice(pos));
+    return tokens;
+  }
+
+  /**
+   * other の文を、base の文と比べて「同じ部分」「違う部分」に分ける（最長共通部分列）。
+   * 自治体名・「市」「町」の違いは同じとみなす。長すぎる文は比べず、全体を同じとして返す。
+   * @param {string} base
+   * @param {string} other
+   * @param {string[]} [names] - 自治体名（両方の例規の分）
+   * @returns {{ text: string, type: 'same'|'added'|'removed' }[]} other の字の並びに、base にしか無い字（removed）を挟んだもの
+   */
+  compare.diffAgainstBase = function(base, other, names) {
+    const a = tokenize(base, names);
+    const b = tokenize(other, names);
+    const n = a.length;
+    const m = b.length;
+    if (m === 0) return [];
+    if (n === 0 || n * m > DIFF_CELL_LIMIT) return [{ text: String(other || ''), type: 'same' }];
+
+    // dp[i][j] = a[i..], b[j..] の最長共通部分列の長さ（1次元の配列に詰める）
+    const w = m + 1;
+    const dp = new Uint16Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i * w + j] = a[i].k === b[j].k
+          ? dp[(i + 1) * w + j + 1] + 1
+          : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
+      }
+    }
+    const segs = [];
+    const push = (text, type) => {
+      const last = segs[segs.length - 1];
+      if (last && last.type === type) last.text += text;
+      else segs.push({ text, type });
+    };
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (a[i].k === b[j].k) {
+        push(b[j].t, 'same');
+        i++;
+        j++;
+      } else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) {
+        push(a[i].t, 'removed');
+        i++;
+      } else {
+        push(b[j].t, 'added');
+        j++;
+      }
+    }
+    while (i < n) push(a[i++].t, 'removed');
+    while (j < m) push(b[j++].t, 'added');
+    // 同じ字が少ない（書きぶりがまったく違う）ときは、ほぼ全体に色が付くだけで読みにくいので色を付けない
+    const common = dp[0];
+    if (common / Math.max(n, m) < compare.DIFF_MIN_COMMON) {
+      const whole = [{ text: String(other || ''), type: 'same' }];
+      whole.dissimilar = true;
+      return whole;
+    }
+    return tidyDiff(segs);
+  };
+
+  /** 基準と同じ字がこの割合より少ない条は、差分の色を付けない */
+  compare.DIFF_MIN_COMMON = 0.4;
+
+  /**
+   * 1字ずつの差分は、違う部分の間に偶然同じ字（「の」「を」）が1〜2字挟まって細切れになる。
+   * 違う部分に挟まれた短い同じ部分は違う部分に含め、違う部分の並びごとに「基準にしか無い字 → この例規にしか無い字」にまとめる。
+   */
+  function tidyDiff(segs) {
+    const isChange = s => s && s.type !== 'same';
+    const out = [];
+    let removed = '';
+    let added = '';
+    const flush = () => {
+      if (removed) out.push({ text: removed, type: 'removed' });
+      if (added) out.push({ text: added, type: 'added' });
+      removed = '';
+      added = '';
+    };
+    segs.forEach((s, k) => {
+      if (s.type === 'removed') removed += s.text;
+      else if (s.type === 'added') added += s.text;
+      else if (s.text.length <= 2 && (removed || added) && isChange(segs[k + 1])) {
+        removed += s.text;
+        added += s.text;
+      } else {
+        flush();
+        out.push({ text: s.text, type: 'same' });
+      }
+    });
+    flush();
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* CSV                                                                 */
+  /* ------------------------------------------------------------------ */
+
+  function csvField(value) {
+    let s = String(value == null ? '' : value);
+    // 表計算ソフトが数式として読む頭の字（=, +, -, @）は、頭に ' を付けて文字として読ませる
+    if (/^[=+\-@]/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  /**
+   * 比較表を CSV にする（1列目が見出し、2列目から各例規の条文。Excel で開けるよう先頭に BOM を付ける）。
+   * @param {{ title: string, place?: string }[]} docs - 表の列の順
+   * @param {Object[]} rows - alignArticles() の結果
+   * @returns {string}
+   */
+  compare.toCsv = function(docs, rows) {
+    const lines = [];
+    lines.push(['見出し'].concat(docs.map(d => (d.place ? `${d.place} ` : '') + d.title)).map(csvField).join(','));
+    rows.forEach(r => {
+      const cells = r.cells.map(arts => (arts ? arts.map(a => a.text).join('\n') : ''));
+      lines.push([r.caption || ''].concat(cells).map(csvField).join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  };
+
+  // テスト用の公開
+  compare._internals = { bigrams, groupArticles, tokenize };
+
+})(window.egovExt);

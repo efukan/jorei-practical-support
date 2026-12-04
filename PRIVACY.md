@@ -1,6 +1,6 @@
 # Privacy Policy for Ordinance Web Archive Himotoki (条例Webアーカイブひもとき)
 
-*Last Updated: September 18, 2026 / 最終更新日: 2026年9月18日*
+*Last Updated: December 4, 2026 / 最終更新日: 2026年12月4日*
 
 English version follows the Japanese version. (日本語版の後に英語版が続きます)
 
@@ -19,11 +19,15 @@ English version follows the Japanese version. (日本語版の後に英語版が
 *   **`storage` (chrome.storage.sync)**
     *   **目的**: ユーザーが設定画面（オプションページ）で切り替えた各機能のON/OFF状態（例：横書き変換の有効化、括弧薄字化の有効化など）を保持および同期するため。
     *   **同期の仕組み**: 設定データは Google アカウントの同期機能（`chrome.storage.sync`）を利用して同期されるため、データは Google の安全なインフラを介してのみ処理され、開発者を含む第三者がこれにアクセスすることはありません。
+*   **`storage` (chrome.storage.local)**
+    *   **目的**: 「条文比較表」で比べるために選んだ例規（例規のID・題名・自治体名。最大8件）を、検索結果や他のタブとの間で保持するため。この情報はユーザーの端末の中にだけ保存され、同期も外部への送信もされません。「空にする」で消せます。
 
 ### 3. 法令・条例データの処理および外部API通信について
 本拡張機能は、ユーザーが閲覧している 条例Webアーカイブデータベース（`jorei.slis.doshisha.ac.jp`）のウェブページ上で動作します。表示されている条例文書のテキスト解析（漢数字の算用数字への変換、定義語の抽出、字下げ補正など）は原則としてすべてローカル（ユーザーの端末上）で実行されます。
 
-ただし、「国の引用法令プレビュー」機能が有効な場合、ユーザーが条例本文中の国の法律（例: 地方自治法、建築基準法等）の引用リンクにマウスを乗せた際に限り、該当する条文データを取得するためにデジタル庁の公式**「e-Gov法令API」（`https://laws.e-gov.go.jp/`）**へ公開データのGETリクエストを送信します。この通信において、ユーザーの個人情報、端末情報、閲覧履歴、Cookie、認証情報などが送信・収集されることは一切ありません。
+本文中で言及された同じ自治体の別の例規のプレビュー、親の条例の定義語の読み込み（ボタンを押したときのみ）、および「条文比較表」（比較表を開いたときのみ）では、閲覧中のサイトと同じ条例Webアーカイブデータベース（`jorei.slis.doshisha.ac.jp`）から公開されている例規の本文を取得します。送るのは取得したい例規の名称またはIDだけで、ユーザーの個人情報や閲覧履歴は含みません。
+
+また、「国の引用法令プレビュー」機能が有効な場合、ユーザーが条例本文中の国の法律（例: 地方自治法、建築基準法等）の引用リンクにマウスを乗せた際に限り、該当する条文データを取得するためにデジタル庁の公式**「e-Gov法令API」（`https://laws.e-gov.go.jp/`）**へ公開データのGETリクエストを送信します。この通信において、ユーザーの個人情報、端末情報、閲覧履歴、Cookie、認証情報などが送信・収集されることは一切ありません。
 
 ### 4. お問い合わせ
 本プライバシーポリシーまたは本拡張機能に関するご質問は、開発者のGitHubリポジトリのIssue等を通じてご連絡ください。
@@ -43,9 +47,13 @@ The Extension uses the following permissions and APIs. These are used solely to 
 *   **`storage` (chrome.storage.sync)**
     *   **Purpose**: To save and synchronize the user's preferences and feature ON/OFF settings (e.g., enabling horizontal conversion, enabling parenthesis dimming) set on the options page.
     *   **Sync Mechanism**: Settings data is synchronized using Google's account sync feature (`chrome.storage.sync`). The data is processed only through Google's secure infrastructure, and no third party, including the developer, has access to it.
+*   **`storage` (chrome.storage.local)**
+    *   **Purpose**: To keep the ordinances the user selected for the "Provision Comparison Table" (ordinance ID, title and municipality; up to 8) across search result pages and tabs. This data stays on the user's device only; it is neither synchronized nor transmitted. It can be cleared with the "空にする" (Clear) button.
 
 ### 3. Processing of Legal Data and External API Requests
 The Extension operates on the official Ordinance Web Archive DB webpages (`jorei.slis.doshisha.ac.jp`). Text processing of the displayed documents is performed locally on the user's device.
+
+Previews of other ordinances of the same municipality, loading definitions from the parent ordinance (only when the user presses the button), and the "Provision Comparison Table" (only when the user opens it) retrieve public ordinance texts from the same Ordinance Web Archive DB (`jorei.slis.doshisha.ac.jp`) the user is viewing. Only the name or ID of the ordinance to retrieve is sent; no personal data or browsing history is included.
 
 When the "National Law Preview" feature is enabled, upon hovering over a national statutory reference (e.g., Local Autonomy Act, Building Standards Act), the Extension sends a GET request to Japan Digital Agency's official **e-Gov Law API (`https://laws.e-gov.go.jp/`)** solely to retrieve the relevant public statutory provisions. No personal data, browsing history, cookies, or identifiers are transmitted or stored during this process.
 

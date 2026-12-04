@@ -23,7 +23,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     printLayout: document.getElementById('feature-printLayout'),
     indentCorrection: document.getElementById('feature-indentCorrection'),
     jump: document.getElementById('feature-jump'),
-    toc: document.getElementById('feature-toc')
+    toc: document.getElementById('feature-toc'),
+    compare: document.getElementById('feature-compare')
   };
 
   // 初期設定のデフォルト値
@@ -35,6 +36,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     relatedReiki: true,
     backref: true,
     quickToggle: true,
+    compare: true,
     dim: true,
     conjunction: true,
     horizontal: true,

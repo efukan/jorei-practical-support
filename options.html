@@ -338,6 +338,26 @@
           <div class="card-left">
             <div class="card-icon-container">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M9 4v16M15 4v16" />
+                <path d="M3 10h18" opacity="0.6" />
+              </svg>
+            </div>
+            <div class="card-text">
+              <span class="label">条文比較表（他の自治体の例規と比べる）</span>
+              <span class="desc">検索結果の各例規に「比較」のチェック欄を、例規の題名の下に「比較に加える」と「他の自治体の同じ題名の例規を探す」を出します。選んだ例規（8件まで）は画面の左下に並び、「比較表を開く」で、条の見出し（「（目的）」「（市の責務）」等）でそろえた表を新しいタブで開きます。「市」「町」や自治体名の違いは同じとみなして見出しをそろえ、見出しが違っても条文が似ていれば同じ行に置きます。行を開くと条文を並べ、基準の例規と違う字に色を付けます。CSVでも保存できます。本文の取得は、比較表を開いたときに条例Webアーカイブへ1回だけ問い合わせます。選んだ例規はこの端末の中にだけ保存します。</span>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-compare" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="6 9 6 2 18 2 18 9"></polyline>
                 <path d="M6 18H4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-2"></path>
                 <rect x="6" y="14" width="12" height="8"></rect>
