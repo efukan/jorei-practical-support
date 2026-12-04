@@ -1032,6 +1032,44 @@ async function main() {
     assert.strictEqual(JSON.stringify(q.ext.findParentOrdinance()), JSON.stringify({ title: 'テスト町手数料条例', via: 'title' }), '題名「…条例施行規則」から');
   });
 
+  await runTest('規則の定義語の抽出の途中で親の条例を読んでも、規則自身の定義を優先し、抽出の後で親の定義語に下線を付ける', async () => {
+    // 規則自身の「公文書」の定義（第３条）が、抽出の最初の分割より後ろに来る長さにする
+    const pad = [];
+    for (let i = 0; i < 400; i++) pad.push(d1(`hL20:::2:2-${i}`, `${i + 2}　実施機関は、必要な措置を講ずる。`));
+    const longChild = CHILD_BODY.replace('<div id="h:hL20:::2:3">', pad.join('') + '<div id="h:hL20:::2:3">');
+    let fired = false;
+    let pending = null;
+    const f = await setupFullPage(longChild, {
+      onLoad(ext) {
+        const orig = ext.extractDefinitionsAsync;
+        ext.extractDefinitionsAsync = function() {
+          const p = orig.apply(this, arguments);
+          if (!fired && arguments.length === 0) {
+            fired = true;
+            ext.relatedReikiState.thisReikiTitle = 'テスト町情報公開条例施行規則';
+            ext.relatedReikiState.aliases.set('条例', 'テスト町情報公開条例');
+            ext.fetchReikiInfo = async () => ({ id: 'c2607-000000-11111111', title: 'テスト町情報公開条例', content: `<div id="primaryInner2">${PARENT_BODY}</div>` });
+            assert(ext.activeTasks.definitionExtract && !ext.definitionMap.has('公文書'), '規則の「公文書」を読む前に押す');
+            pending = ext.loadParentDefinitions();
+          }
+          return p;
+        };
+      }
+    });
+    await pending;
+    await f.idle();
+    assert(fired);
+    const map = f.ext.definitionMap;
+    assert(!map.get('公文書').parentReiki, '規則自身が定義した「公文書」は規則の定義のまま');
+    assert(map.get('実施機関') && map.get('実施機関').parentReiki, '「実施機関」は親の条例の定義');
+    const st = f.ext.parentDefinitionState;
+    assert.strictEqual(st.defs.get('公文書').elements.filter(e => e.ownerDocument === f.doc).length, 0, '覚えておいた親の定義に、このページの行が入り込まない');
+    const marked = Array.from(f.ext.getLawBody().querySelectorAll('.egov-definition-word')).map(s => s.dataset.word);
+    assert(marked.includes('実施機関'), '抽出の後で親の条例の定義語に下線');
+    f.ext.updateDefinitionSidebar();
+    assert(f.doc.querySelector('.egov-ext-parent-def').textContent.includes('1語を加えました'));
+  });
+
   console.log('\n--- 本文の印のキーボード操作 (keynav.js) ---');
 
   await runTest('Tab で止まるのは条ごとに1か所、← → Home End で条の中の印を動く', async () => {

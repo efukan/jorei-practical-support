@@ -131,7 +131,12 @@ window.egovExt = window.egovExt || {};
     let added = 0;
     st.defs.forEach((def, word) => {
       if (ext.definitionMap.has(word)) return;
-      ext.definitionMap.set(word, def);
+      // 写しを入れる。覚えておいた定義をそのまま入れると、後から同じ語の定義が見つかったとき
+      // （definition.js の addDefinition）に、このページの行が覚えておいた定義に書き込まれる
+      ext.definitionMap.set(word, Object.assign({}, def, {
+        elements: (def.elements || []).slice(),
+        variants: []
+      }));
       added++;
     });
     st.added = added;
@@ -191,8 +196,13 @@ window.egovExt = window.egovExt || {};
     st.parent = parent;
     st.defs = pickWholeScopeDefinitions(ext.extractDefinitionsFromContainer(doc.body), parent);
     st.status = 'loaded';
-    ext.mergeParentDefinitions();
-    rehighlight();
+    // このページの定義語の抽出が途中なら、ここでは足さない。抽出の終わりに extractDefinitionsAsync が足し、
+    // content.js が印を付ける。途中で足すと、親の定義が先に入り、後から見つかった規則自身の同じ語の定義が
+    // 親の定義に吸収されていた（規則の定義を優先するはずが、親の条例の定義が出た）
+    if (!ext.activeTasks || !ext.activeTasks.definitionExtract) {
+      ext.mergeParentDefinitions();
+      rehighlight();
+    }
     if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
   };
 
@@ -211,7 +221,10 @@ window.egovExt = window.egovExt || {};
 
     if (st.status === 'loaded') {
       box.classList.add('is-loaded');
-      note.textContent = st.added > 0
+      const extracting = !!(ext.activeTasks && ext.activeTasks.definitionExtract);
+      note.textContent = extracting
+        ? `親の条例「${st.parent.title}」を読み込みました。この規則の定義語を読み終えたら加えます。`
+        : st.added > 0
         ? `親の条例「${st.parent.title}」の定義語 ${st.added}語を加えました（出典に条例名を付けています）。`
         : `親の条例「${st.parent.title}」には、この規則に加えられる定義語がありませんでした。`;
       box.appendChild(note);
