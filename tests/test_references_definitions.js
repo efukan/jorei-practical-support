@@ -74,8 +74,12 @@ async function setupPage(bodyHtml, settings = {}) {
  * content.js（オーケストレーター）まで読み込み、ページを開いたときと同じ流れで全機能を適用したページを作る。
  * 設定の変更は、ポップアップ・切り替えボタンと同じく SETTINGS_CHANGED のメッセージで渡せる（send）。
  * @param {string} bodyHtml
+ * @param {Object} [options]
+ * @param {Object} [options.settings] - 保存済みの設定（読み込んだときの設定）
+ * @param {Function} [options.onLoad] - スクリプトを読み込んだ直後・最初の適用の前に呼ぶ（ext, sendNow）。
+ *   sendNow は設定の変更をその場で渡す（適用の途中に割り込ませる試験用）
  */
-async function setupFullPage(bodyHtml) {
+async function setupFullPage(bodyHtml, options = {}) {
   const html = `<!DOCTYPE html><html><body>
     <div class="reiki-detail"><div class="columns"><div id="content" class="column">${bodyHtml}</div></div></div>
   </body></html>`;
@@ -86,14 +90,19 @@ async function setupFullPage(bodyHtml) {
   });
   const w = dom.window;
   const listeners = [];
+  const saved = options.settings ? { egovSettings: options.settings } : {};
   w.chrome = {
-    storage: { sync: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } },
+    storage: { sync: { get: async () => saved, set: async () => {} }, onChanged: { addListener() {} } },
     runtime: { onMessage: { addListener(fn) { listeners.push(fn); } } }
   };
   w.fetch = async () => ({ ok: false, status: 599, json: async () => ({}), text: async () => '' });
   w.requestIdleCallback = undefined;
   manifest.content_scripts[0].js.forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
   const ext = w.egovExt;
+  const sendNow = (patch) => {
+    listeners.forEach(fn => fn({ type: 'SETTINGS_CHANGED', settings: Object.assign({}, ext.settings, patch) }));
+  };
+  if (options.onLoad) options.onLoad(ext, sendNow);
   const idle = async () => {
     for (let i = 0; i < 400; i++) {
       await new Promise(r => setTimeout(r, 5));
@@ -105,7 +114,7 @@ async function setupFullPage(bodyHtml) {
   };
   await idle();
   const send = async (patch) => {
-    listeners.forEach(fn => fn({ type: 'SETTINGS_CHANGED', settings: Object.assign({}, ext.settings, patch) }));
+    sendNow(patch);
     await idle();
   };
   return { w, doc: w.document, ext, send, idle };
@@ -1217,6 +1226,93 @@ async function main() {
     await f.send({ dim: true });
     assert(body.querySelectorAll('.egov-ext-dimmed-text').length > 0, '括弧の印が付く');
     assert(f.doc.body.classList.contains('egov-ext-dim-active'));
+  });
+
+  console.log('\n--- 適用の途中の割り込み（全体のオフ・本文の描き直し） ---');
+
+  await runTest('全機能の準備の途中（手番を返している間）に全体をオフにすると、本文は元のまま・印もジャンプ欄も残らない', async () => {
+    let fired = false;
+    const f = await setupFullPage(D1_BODY, {
+      onLoad(ext, sendNow) {
+        const orig = ext.buildStructureIndex;
+        ext.buildStructureIndex = function() {
+          const r = orig.apply(this, arguments);
+          if (!fired) {
+            fired = true;
+            sendNow({ global: false });
+          }
+          return r;
+        };
+      }
+    });
+    assert(fired);
+    const body = f.ext.getLawBody();
+    assert.strictEqual(body.querySelectorAll('[class*="egov"], [data-egov-local-target]').length, 0, '本文に印が無い');
+    assert(!f.doc.getElementById('egov-ext-jump-container'), 'ジャンプ欄が無い');
+    assert(!/egov-ext-(dim|conjunction)-active/.test(f.doc.body.className), '括弧・接続詞の色のクラスが無い');
+    // 列が止まったままになっていない（オンに戻すと全機能が付く）
+    await f.send({ global: true });
+    assert(body.querySelectorAll('.egov-definition-word').length > 0, 'オンに戻すと定義語の印が付く');
+    assert(body.querySelector('.egov-ext-local-ref'), 'オンに戻すと例規内参照の印が付く');
+  });
+
+  // 定義語の抽出が何回かの分割処理にまたがる長さの本文（定義語は最初と最後の条）
+  const LONG_DEF_BODY = (() => {
+    const rows = ['<div id="l0">（趣旨）</div>', '<div id="l1">第一条　この条例において「甲事業者」とは、事業を行う者をいう。</div>'];
+    for (let i = 2; i <= 900; i++) rows.push(`<div id="l${i}">２　前項の規定による措置を講ずる。</div>`);
+    rows.push('<div id="l901">第二条　この条例において「乙事業者」とは、販売を行う者をいう。</div>');
+    return `<div id="primaryInner2">${rows.join('')}</div>`;
+  })();
+  const DEFINITION_ONLY = {
+    global: true, definition: true, popup: false, dim: false, conjunction: false, horizontal: false, halfToFull: false,
+    externalLaw: false, relatedReiki: false, indentCorrection: false, jump: false, toc: false, backref: false, quickToggle: false
+  };
+
+  await runTest('定義語の抽出の途中で全体をオフにすると、抽出を打ち切り、定義語の印を付けない', async () => {
+    let fired = false;
+    const f = await setupFullPage(LONG_DEF_BODY, {
+      settings: DEFINITION_ONLY,
+      onLoad(ext, sendNow) {
+        const orig = ext.extractDefinitionsAsync;
+        ext.extractDefinitionsAsync = function() {
+          const p = orig.apply(this, arguments);
+          if (!fired && arguments.length === 0) {
+            fired = true;
+            sendNow({ global: false });
+          }
+          return p;
+        };
+      }
+    });
+    assert(fired);
+    assert.strictEqual(f.ext.getLawBody().querySelectorAll('.egov-definition-word').length, 0, '定義語の印が無い');
+    assert.strictEqual(f.ext.definitionExtractComplete, false, '抽出は済んでいない扱い');
+  });
+
+  await runTest('定義語の抽出の途中で本文が描き直されても、後半の定義語が欠けない（途中までの定義語を使わない）', async () => {
+    let fired = false;
+    const f = await setupFullPage(LONG_DEF_BODY, {
+      settings: DEFINITION_ONLY,
+      onLoad(ext) {
+        // 抽出の分割処理が始まって定義語が入り始めたら、サイトが本文の最初の行を描き直す（同じ例規・同じURL）
+        const timer = setInterval(() => {
+          if (ext.activeTasks.definitionExtract && ext.definitionMap.size > 0) {
+            clearInterval(timer);
+            fired = true;
+            const first = ext.getLawBody().querySelector('#l0');
+            first.replaceWith(first.cloneNode(true));
+          }
+        }, 1);
+        setTimeout(() => clearInterval(timer), 3000);
+      }
+    });
+    // 描き直しを受けた2回目の適用が終わるのを待つ
+    await new Promise(r => setTimeout(r, 300));
+    await f.idle();
+    assert(fired, '抽出の途中で描き直した');
+    assert.deepStrictEqual([...f.ext.definitionMap.keys()].sort(), ['乙事業者', '甲事業者'], '両方の定義語がある');
+    assert.strictEqual(f.ext.definitionExtractComplete, true);
+    assert.strictEqual(f.ext.getLawBody().querySelectorAll('.egov-definition-word').length, 2, '両方に印が付く');
   });
 
   console.log(`\n======================================================`);

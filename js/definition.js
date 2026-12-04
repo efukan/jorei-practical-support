@@ -636,6 +636,9 @@ window.egovExt = window.egovExt || {};
   /** 定義語の抽出・塗りで対象外にする自作UI。 */
   const DEFINITION_UI_EXCLUDE = '.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container';
 
+  /** 本文全体の定義語の抽出を始めた回数（extractDefinitionsAsync） */
+  let extractGeneration = 0;
+
   /**
    * 条例Webアーカイブデータベースの本文から定義語および定義文・出典番号を抽出し、メモリ上に保持する関数（非同期チャンク分割版）
    *
@@ -644,8 +647,12 @@ window.egovExt = window.egovExt || {};
    * @returns {Promise<void>}
    */
   ext.extractDefinitionsAsync = async function(targetContainer = null) {
-    if (!targetContainer) {
+    const full = !targetContainer;
+    // 本文全体の抽出の回の番号。中断された回が、後から始まった回の途中の結果を消さないようにする
+    const generation = full ? ++extractGeneration : extractGeneration;
+    if (full) {
       ext.definitionMap.clear();
+      ext.definitionExtractComplete = false;
     }
 
     const container = targetContainer || ext.getLawBody();
@@ -661,7 +668,7 @@ window.egovExt = window.egovExt || {};
     let indexReady = false;
     const scan = createDefinitionScanner();
 
-    await ext.runTaskInChunksPromise('definitionExtract', elements, (el) => {
+    const task = await ext.runTaskInChunksPromise('definitionExtract', elements, (el) => {
       // 構造索引は順番待ちの末に作る（横書き変換等が済んだ本文を読むため）
       if (!indexReady) {
         indexReady = true;
@@ -670,15 +677,27 @@ window.egovExt = window.egovExt || {};
       scan(el);
     }, 200);
 
-    // タスクが途中でキャンセルされていた場合は、中途半端なキャッシュデータを残さないようにクリアする
-    const task = ext.activeTasks['definitionExtract'];
+    // 途中で中断されたら、途中までの定義語を残さない。
+    // 中断の判定は、このタスクの状態（runTaskInChunksPromise が返す）で見る。ext.cancelTask は印を付けると同時に
+    // ext.activeTasks から外すので、以前のように activeTasks を見ると中断を見落とし、途中までの定義語が
+    // そのまま使われていた（本文の描き直しで抽出が中断されると、後半の定義語が欠けたままになった）
+    if (!full) return;
+    if (generation !== extractGeneration) return; // 後から始まった回がある（その回が結果を持つ）
     if (task && task.cancelled) {
       ext.definitionMap.clear();
-    } else if (!targetContainer && ext.mergeParentDefinitions) {
-      // 親の条例の定義語を読み込み済みなら、抽出し直した定義語に足し直す（parent_definition.js）
-      ext.mergeParentDefinitions();
+      return;
     }
+    ext.definitionExtractComplete = true;
+    // 親の条例の定義語を読み込み済みなら、抽出し直した定義語に足し直す（parent_definition.js）
+    if (ext.mergeParentDefinitions) ext.mergeParentDefinitions();
   };
+
+  /**
+   * 本文全体の定義語の抽出が最後まで済んだか（中断されたら false のまま）。
+   * content.js が「抽出し直すか」「部分の付け外しで済ませてよいか」の判定に使う
+   * @type {boolean}
+   */
+  ext.definitionExtractComplete = false;
 
   /**
    * 本文の末端ブロックを1つずつ渡すと、定義の宣言を読んで ext.definitionMap に登録する関数を作る。

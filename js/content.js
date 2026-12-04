@@ -108,6 +108,12 @@ window.egovExt = window.egovExt || {};
     ext.updateStatusBadge();
 
     if (!ext.settings.global) {
+      // 準備の途中（手番を返している間・定義語の抽出を待っている間）の handleDynamicContent を打ち切る。
+      // 回の番号を進めないと、その回は自分が最新だと思って続きを処理し、オフにした本文に定義語の印や
+      // ジャンプ欄を付け直していた。列に入れたタスクも、元に戻す前に止める
+      handleRunId++;
+      ext.cancelAllTasks();
+
       // 監視を一時停止
       if (ext.globalDOMObserver) {
         ext.globalDOMObserver.disconnect();
@@ -382,12 +388,16 @@ window.egovExt = window.egovExt || {};
     // 各機能の準備（処理する行を集めて列に入れる・本文全体を先に読む）の途中でブラウザに手番を返し、
     // 長い例規で画面が止まる時間を細かく分ける。その間に分割処理の続きが走ると後の機能の準備が読む本文が
     // 変わってしまうので、準備が済むまで列を止めておく（utils.js の holdTaskQueue）。
-    // 手番を返している間に次の回が始まったら、この回はやめる（列は次の回が止め直している）
+    // 手番を返している間に次の回が始まった・全体がオフになったら、この回はやめる。
+    // やめるときは列を離す（持ち主でなければ何もしない）。次の回が準備の前に抜けた（本文がまだ無い等）・
+    // 全体をオフにしたときは誰も列を離さず、分割処理の続きが止まったままになるため
     const queueHold = {};
     if (ext.holdTaskQueue) ext.holdTaskQueue(queueHold);
     const yieldToBrowser = async () => {
       await new Promise(resolve => setTimeout(resolve, 0));
-      return currentRunId === handleRunId;
+      if (currentRunId === handleRunId && ext.settings.global) return true;
+      if (ext.releaseTaskQueue) ext.releaseTaskQueue(queueHold);
+      return false;
     };
 
     // 参照元の印（行の末尾の「↩3」）は行のテキストに入るので、索引を読む前に必ず取り除く
@@ -485,12 +495,12 @@ window.egovExt = window.egovExt || {};
     // 定義語ホバー辞書＆ハイライト
     if (ext.settings.definition && ext.extractDefinitionsAsync && ext.enableDefinitionHighlighting) {
       try {
-        const isExtractTaskCancelled = ext.activeTasks['definitionExtract'] && ext.activeTasks['definitionExtract'].cancelled;
-        const shouldExtract = forceReset || lawIdChanged || ext.definitionMap.size === 0 || isExtractTaskCancelled;
+        // 前の回の抽出が中断された（本文の描き直し等）なら、定義語が途中までしか無いので抽出し直す
+        const shouldExtract = forceReset || lawIdChanged || ext.definitionMap.size === 0 || !ext.definitionExtractComplete;
         if (shouldExtract) {
           await ext.extractDefinitionsAsync();
-          
-          if (currentRunId !== handleRunId || (ext.activeTasks['definitionExtract'] && ext.activeTasks['definitionExtract'].cancelled)) {
+
+          if (currentRunId !== handleRunId || !ext.definitionExtractComplete) {
             if (currentRunId === handleRunId && ext.globalDOMObserver) {
               ext.reconnectDOMObserver();
             }
@@ -594,7 +604,7 @@ window.egovExt = window.egovExt || {};
     // オンに戻すのに掛け直しが要るものが1つでもあれば、ここでは何もしない
     if (changed.has('dim') && s.dim && !renderApplied.dim) return false;
     if (changed.has('conjunction') && s.conjunction && !renderApplied.conjunction) return false;
-    if (changed.has('definition') && s.definition && !(ext.definitionMap && ext.definitionMap.size > 0)) return false;
+    if (changed.has('definition') && s.definition && !(ext.definitionExtractComplete && ext.definitionMap && ext.definitionMap.size > 0)) return false;
 
     if (changed.has('dim')) {
       document.body.classList.toggle('egov-ext-dim-active', !!s.dim);
