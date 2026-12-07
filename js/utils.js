@@ -31,6 +31,7 @@ window.egovExt = window.egovExt || {};
     backref: true,
     quickToggle: true,
     compare: true,
+    queryNav: true,
     fontSize: 'default',
     lineHeight: 'default',
     fontFamily: 'ud-gothic'

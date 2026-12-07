@@ -591,7 +591,7 @@ window.egovExt = window.egovExt || {};
   const READING_ENV_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily']);
   const STYLE_ONLY_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily', 'highlightControl', 'printLayout', 'definitionColor', 'compare']);
   /** 本文を元に戻さず、その機能の分だけ付け外しできる設定（applyPartialToggles） */
-  const PARTIAL_KEYS = new Set(['dim', 'conjunction', 'definition', 'backref', 'quickToggle']);
+  const PARTIAL_KEYS = new Set(['dim', 'conjunction', 'definition', 'backref', 'quickToggle', 'queryNav']);
 
   /**
    * 括弧・接続詞・定義語・参照元・切り替えボタンの切り替えを、本文を元に戻さずに反映する。

@@ -358,6 +358,26 @@
           <div class="card-left">
             <div class="card-icon-container">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="10" cy="10" r="6" />
+                <path d="M14.5 14.5L19 19" />
+                <path d="M18 4l2 2-2 2M18 10l2-2" opacity="0.6" />
+              </svg>
+            </div>
+            <div class="card-text">
+              <span class="label">検索語ナビ</span>
+              <span class="desc">検索結果から例規を開いたとき（検索語に黄色の印が付いているとき）、画面の下の中ほどに検索語ごとの件数・いま何件目か・前へ／次へのボタンを出します（キーボードでは N と Shift+N）。検索語を押すと、その語だけをたどります。下へスクロールすると隠れ、上へスクロールすると出ます。前へ／次へで移ったときは隠れません。「×」で閉じると、そのページを開き直すまで出しません。「検索語の色」を「消す」にしているときも出しません。</span>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="feature-queryNav" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-card">
+          <div class="card-left">
+            <div class="card-icon-container">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="6 9 6 2 18 2 18 9"></polyline>
                 <path d="M6 18H4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-2"></path>
                 <rect x="6" y="14" width="12" height="8"></rect>

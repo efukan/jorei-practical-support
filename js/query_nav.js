@@ -8,7 +8,9 @@
  * - 件数は検索語ごとにも出す。語を押すと、その語だけを順にたどる（もう一度押すと全部に戻る）。
  * - キーは n（次へ）・Shift+N（前へ）。ほかの入力欄で文字を打っているときは横取りしない。
  * - 「×」で閉じると、このページ（同じ URL）では出さない。
- * - 設定「検索語の色」で「消す」を選んでいるときは出さない（検索語を見たくない人の選択なので）。
+ * - 設定「検索語ナビ」（queryNav）がオフ、または「検索語の色」で「消す」を選んでいるときは出さない。
+ * - 下へスクロールすると隠れ、上へスクロールすると出る（本文の最下行を隠し続けないように）。
+ *   ▲▼・n／Shift+N で移ったときのスクロールでは隠さない（移った先を見ながら続けて押せるように）。
  *
  * 通信しない。保存もしない。本文には印を付けず、今の1件の span.query にクラスを足すだけ。
  * span.query は他の機能（定義語・参照の検出）が一時的に外して付け直すので、要素を覚えておかず、
@@ -33,8 +35,17 @@ window.egovExt = window.egovExt || {};
     word: null,
     /** 「×」で閉じたページ（pathname + search） */
     closedFor: null,
-    keysReady: false
+    keysReady: false,
+    /** 最後に隠す・出すを決めたときのスクロール位置 */
+    lastY: 0,
+    /** この時刻（performance.now）までのスクロールは、▲▼で移ったときのものなので隠さない */
+    suppressUntil: 0
   };
+
+  /** この量（px）を超えて同じ向きにスクロールしたら隠す・出す（指の小さな揺れでちらつかないように） */
+  const SCROLL_THRESHOLD = 8;
+  /** ▲▼で移ったあと、このあいだ（ms）のスクロールは自分のものとみなす（scrollIntoView の scroll は次の描画で届く） */
+  const OWN_SCROLL_MS = 500;
 
   function pageKey() {
     return window.location.pathname + window.location.search;
@@ -43,7 +54,39 @@ window.egovExt = window.egovExt || {};
   /** いまの設定で欄を出してよいか（URL の検索語の有無は別に見る） */
   function isEnabled() {
     const s = ext.settings || {};
-    return !!(s.global && s.highlightControl !== 'none' && ext.checkIfLawPage && ext.checkIfLawPage());
+    return !!(s.global && s.queryNav !== false && s.highlightControl !== 'none' && ext.checkIfLawPage && ext.checkIfLawPage());
+  }
+
+  function scrollTop() {
+    return window.scrollY || (document.documentElement && document.documentElement.scrollTop) || 0;
+  }
+
+  /**
+   * 欄を隠す・出す。キーボードで欄の中にいるときは隠さない
+   * @param {boolean} hidden
+   */
+  function setHidden(hidden) {
+    const bar = document.getElementById(BAR_ID);
+    if (!bar) return;
+    if (hidden && bar.contains(document.activeElement)) return;
+    bar.classList.toggle('is-hidden', hidden);
+  }
+
+  /**
+   * 下へスクロールしたら隠し、上へスクロールしたら出す。▲▼で移った直後のスクロールでは変えない
+   */
+  function onScroll() {
+    if (!document.getElementById(BAR_ID)) return;
+    const y = scrollTop();
+    if (performance.now() < state.suppressUntil) {
+      state.lastY = y;
+      return;
+    }
+    const dy = y - state.lastY;
+    // 小さな動きは位置を更新せずに溜める（ゆっくりのスクロールでも、合わせて閾値を超えたら決める）
+    if (Math.abs(dy) < SCROLL_THRESHOLD && y > 0) return;
+    state.lastY = y;
+    setHidden(dy > 0 && y > 0);
   }
 
   /**
@@ -153,7 +196,10 @@ window.egovExt = window.egovExt || {};
     }
     const el = list[i];
     setCurrent(el, i);
+    // 移ったときのスクロールでは欄を隠さない（隠れていたら出す）
+    state.suppressUntil = performance.now() + OWN_SCROLL_MS;
     if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    setHidden(false);
     render();
   }
 
@@ -222,8 +268,11 @@ window.egovExt = window.egovExt || {};
     bar.appendChild(prev);
     bar.appendChild(next);
     bar.appendChild(close);
+    // 隠れているときに Tab で欄の中へ来たら出す
+    bar.addEventListener('focusin', () => setHidden(false));
 
     document.body.appendChild(bar);
+    state.lastY = scrollTop();
     return bar;
   }
 
@@ -311,6 +360,7 @@ window.egovExt = window.egovExt || {};
     if (!state.keysReady) {
       state.keysReady = true;
       document.addEventListener('keydown', onKeydown);
+      window.addEventListener('scroll', onScroll, { passive: true });
     }
     if (ext.runTaskInChunks) {
       ext.runTaskInChunks('queryNav', [true], () => render(), 1);
@@ -331,6 +381,6 @@ window.egovExt = window.egovExt || {};
   };
 
   // テスト用の公開
-  ext._queryNavInternals = { state, move, toggleWord, render, BAR_ID, CURRENT_CLASS };
+  ext._queryNavInternals = { state, move, toggleWord, render, onScroll, BAR_ID, CURRENT_CLASS, OWN_SCROLL_MS };
 
 })(window.egovExt);

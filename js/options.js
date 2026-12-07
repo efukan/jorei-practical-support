@@ -24,7 +24,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     indentCorrection: document.getElementById('feature-indentCorrection'),
     jump: document.getElementById('feature-jump'),
     toc: document.getElementById('feature-toc'),
-    compare: document.getElementById('feature-compare')
+    compare: document.getElementById('feature-compare'),
+    queryNav: document.getElementById('feature-queryNav')
   };
 
   // 初期設定のデフォルト値
@@ -37,6 +38,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     backref: true,
     quickToggle: true,
     compare: true,
+    queryNav: true,
     dim: true,
     conjunction: true,
     horizontal: true,

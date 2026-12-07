@@ -885,6 +885,55 @@ async function main() {
     assert.strictEqual(plain.doc.getElementById('egov-ext-query-nav'), null, '?keyword= が無ければ出さない');
   });
 
+  await runTest('検索語ナビ: 設定「検索語ナビ」のオン・オフは本文を掛け直さずに付け外しする', async () => {
+    const q = await setupFullPage(QN_BODY, { url: QN_URL });
+    const { doc } = q;
+    const line = doc.getElementById('h:hL20:::2:1');
+    await q.send({ queryNav: false });
+    assert.strictEqual(doc.getElementById('egov-ext-query-nav'), null, 'オフで取り除く');
+    assert.strictEqual(doc.getElementById('h:hL20:::2:1'), line, '本文の行は描き直さない');
+    await q.send({ queryNav: true });
+    assert(doc.getElementById('egov-ext-query-nav'), 'オンで戻る');
+    assert.strictEqual(doc.getElementById('h:hL20:::2:1'), line);
+
+    const off = await setupFullPage(QN_BODY, { url: QN_URL, settings: { queryNav: false } });
+    assert.strictEqual(off.doc.getElementById('egov-ext-query-nav'), null, '読み込んだときにオフなら出さない');
+  });
+
+  await runTest('検索語ナビ: 下へスクロールで隠れ、上へスクロールで出る（▲▼で移ったときのスクロールでは隠さない）', async () => {
+    const q = await setupFullPage(QN_BODY, { url: QN_URL });
+    const { doc, ext, w } = q;
+    const bar = doc.getElementById('egov-ext-query-nav');
+    const scrollTo = (y) => {
+      w.scrollY = y;
+      w.dispatchEvent(new w.Event('scroll'));
+    };
+    const { state, OWN_SCROLL_MS } = ext._queryNavInternals;
+    state.suppressUntil = 0;
+    scrollTo(0);
+    scrollTo(300);
+    assert(bar.classList.contains('is-hidden'), '下へスクロールすると隠れる');
+    scrollTo(296);
+    assert(bar.classList.contains('is-hidden'), '小さな揺れ（閾値未満）では変えない');
+    scrollTo(200);
+    assert(!bar.classList.contains('is-hidden'), '上へスクロールすると出る');
+    scrollTo(500);
+    assert(bar.classList.contains('is-hidden'));
+    // ▲▼で移ると出し、その直後の（自分の）スクロールでは隠さない
+    bar.querySelector('.egov-ext-query-nav-next').click();
+    assert(!bar.classList.contains('is-hidden'), '移ると出る');
+    scrollTo(900);
+    assert(!bar.classList.contains('is-hidden'), '移った直後の下へのスクロールでは隠さない');
+    await new Promise(r => setTimeout(r, OWN_SCROLL_MS + 50));
+    scrollTo(1300);
+    assert(bar.classList.contains('is-hidden'), 'その後の利用者のスクロールでは隠れる');
+    // 隠れているときに欄の中へフォーカスが来たら出す
+    bar.querySelector('.egov-ext-query-nav-next').focus();
+    assert(!bar.classList.contains('is-hidden'), 'Tab で来たら出る');
+    scrollTo(1800);
+    assert(!bar.classList.contains('is-hidden'), '欄の中にフォーカスがあるあいだは隠さない');
+  });
+
   console.log('\n--- 参照元の逆引き (backref.js)・切り替えボタン (quick_toggle.js) ---');
   const waitTasks = async (ext) => {
     for (let i = 0; i < 200 && Object.values(ext.activeTasks).some(Boolean); i++) {
