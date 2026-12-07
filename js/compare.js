@@ -378,6 +378,7 @@
       if (d.id === state.baseId) opt.selected = true;
       select.appendChild(opt);
     });
+    document.title = `条文比較表（${state.docs.length}件） - 条例Webアーカイブひもとき`;
     $('cmp-status').textContent = `${state.docs.length}件の例規を ${state.rows.length}行にそろえました（違いのある行は ${differing}行）。` +
       (state.largeTable && !state.allOpen && state.open.size === 0
         ? '大きい表なので、条文は閉じています（行の見出しか「すべて開く」で開けます）。' : '');
@@ -395,6 +396,162 @@
     realign();
     applyDefaultOpen();
     render();
+    if (!$('cmp-add').hidden) renderAddList();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 例規を足す（比較表の画面から検索して列に加える）                         */
+  /* ------------------------------------------------------------------ */
+
+  /** 検索で出す件数の上限 */
+  const SEARCH_ROWS = 30;
+  const SEARCH_FIELDS = 'id,reiki_id,title,city,prefecture,municipality_type,type,reiki_numbers';
+
+  /**
+   * 例規を題名・自治体名で探す（最新の版だけ）。条例Webアーカイブへの問い合わせは、検索を押したときの1回だけ
+   * @param {string} text
+   * @returns {Promise<{ numFound: number, docs: Object[] }>}
+   */
+  async function searchReiki(text) {
+    const query = C.buildSearchQuery(text);
+    if (!query) return { numFound: 0, docs: [] };
+    const params = new URLSearchParams({ wt: 'json', rows: String(SEARCH_ROWS), fl: SEARCH_FIELDS, q: query.q, fq: query.fq });
+    const res = await ext.fetchWithRetry(`${ORIGIN}/api/reiki/select?${params.toString()}`);
+    if (!res.ok) throw new Error(`条例Webアーカイブから応答を得られませんでした（${res.status}）`);
+    const data = await res.json();
+    const response = (data && data.response) || {};
+    return { numFound: response.numFound || 0, docs: response.docs || [] };
+  }
+
+  const addState = { results: [], numFound: 0, busy: false, searchedFor: '' };
+
+  /** 検索語の初期値: 基準の例規の題名から自治体名を外したもの（同じ題名の他の自治体の例規を探すため） */
+  function defaultSearchText() {
+    const base = state.columns[0];
+    return base ? C.stripMunicipality(base.title, base.names.concat(base.place ? C.namesFromPlace(base.place) : [])) : '';
+  }
+
+  function openAddPanel() {
+    const panel = $('cmp-add');
+    panel.hidden = false;
+    $('cmp-add-open').setAttribute('aria-expanded', 'true');
+    const input = $('cmp-add-query');
+    if (!input.value) input.value = defaultSearchText();
+    renderAddList();
+    input.focus();
+    input.select();
+  }
+
+  function closeAddPanel() {
+    $('cmp-add').hidden = true;
+    $('cmp-add-open').setAttribute('aria-expanded', 'false');
+    $('cmp-add-open').focus();
+  }
+
+  function setAddStatus(text, isError) {
+    const status = $('cmp-add-status');
+    status.textContent = text;
+    status.classList.toggle('is-error', !!isError);
+  }
+
+  async function runSearch() {
+    const text = $('cmp-add-query').value.trim();
+    if (!text) {
+      setAddStatus('題名か自治体名を入れてください。');
+      return;
+    }
+    if (addState.busy) return;
+    addState.busy = true;
+    setAddStatus('検索しています…');
+    try {
+      const result = await searchReiki(text);
+      addState.results = result.docs;
+      addState.numFound = result.numFound;
+      addState.searchedFor = text;
+      renderAddList();
+    } catch (e) {
+      console.debug('egov-ext: 例規を検索できませんでした:', e);
+      setAddStatus(`検索できませんでした。${e && e.message ? e.message : ''} 時間をおいてもう一度お試しください。`, true);
+    } finally {
+      addState.busy = false;
+    }
+  }
+
+  /** 検索結果の一覧（表にある例規・上限に達したときは足せない） */
+  function renderAddList() {
+    const list = $('cmp-add-list');
+    list.textContent = '';
+    if (!addState.searchedFor) {
+      setAddStatus(state.docs.length >= C.MAX_DOCS ? `比べられるのは${C.MAX_DOCS}件までです。列を外すと足せます。` : '');
+      return;
+    }
+    const full = state.docs.length >= C.MAX_DOCS;
+    const shown = addState.results.length;
+    let status = addState.numFound === 0
+      ? `「${addState.searchedFor}」に当たる例規は見つかりませんでした。`
+      : `「${addState.searchedFor}」: ${addState.numFound}件${addState.numFound > shown ? `（上位${shown}件を表示。語を足すと絞れます）` : ''}`;
+    if (full) status += ` 比べられるのは${C.MAX_DOCS}件までです。列を外すと足せます。`;
+    setAddStatus(status);
+    const inTable = new Set(state.docs.map(d => d.id));
+    addState.results.forEach(raw => {
+      const li = el('li', 'cmp-add-item');
+      const info = el('div', 'cmp-add-info');
+      const place = [raw.prefecture, raw.city !== raw.prefecture ? raw.city : ''].filter(Boolean).join(' ');
+      if (place) info.appendChild(el('span', 'cmp-add-place', place));
+      const a = el('a', 'cmp-add-title', raw.title || raw.id);
+      a.href = `${ORIGIN}/reiki/${encodeURIComponent(raw.id)}`;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      info.appendChild(a);
+      const numbers = Array.isArray(raw.reiki_numbers) ? raw.reiki_numbers : (raw.reiki_numbers ? [raw.reiki_numbers] : []);
+      if (numbers.length) info.appendChild(el('span', 'cmp-add-number', formatReikiNumber(numbers[0])));
+      li.appendChild(info);
+      const btn = el('button', 'cmp-mini cmp-add-btn');
+      btn.type = 'button';
+      if (inTable.has(raw.id)) {
+        btn.textContent = '表にあります';
+        btn.disabled = true;
+      } else {
+        btn.textContent = '＋足す';
+        btn.disabled = full;
+        btn.setAttribute('aria-label', `${place ? `${place} ` : ''}${raw.title}を比較表に足す`);
+        btn.addEventListener('click', () => addDoc(raw.id, btn));
+      }
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+  }
+
+  /**
+   * 例規を1件取って列に加える（条例Webアーカイブへの問い合わせ1回）。基準はそのまま
+   * @param {string} id
+   * @param {HTMLButtonElement} btn
+   */
+  async function addDoc(id, btn) {
+    if (state.docs.length >= C.MAX_DOCS || state.docs.some(d => d.id === id) || !ID_REGEX.test(id)) return;
+    btn.disabled = true;
+    btn.textContent = '読み込み中…';
+    try {
+      const raws = await fetchDocs([id]);
+      const raw = raws.find(r => r.id === id);
+      if (!raw) throw new Error('見つかりませんでした');
+      const doc = toDoc(raw);
+      if (state.docs.length >= C.MAX_DOCS || state.docs.some(d => d.id === id)) return;
+      state.docs.push(doc);
+      writeIds(state.docs.map(d => d.id));
+      realign();
+      applyDefaultOpen();
+      render();
+      // 足した列（右端）が見えるようにする
+      $('cmp-scroll').scrollLeft = $('cmp-scroll').scrollWidth;
+      renderAddList();
+      setAddStatus(`${doc.place ? `${doc.place} ` : ''}${doc.title}を表の右端に足しました（${doc.articles.length}条）。`);
+    } catch (e) {
+      console.debug('egov-ext: 例規を読み込めませんでした:', e);
+      btn.disabled = false;
+      btn.textContent = '＋足す';
+      setAddStatus(`読み込めませんでした。${e && e.message ? e.message : ''}`, true);
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -531,17 +688,21 @@
       render();
     });
     $('cmp-csv').addEventListener('click', downloadCsv);
+    $('cmp-add-open').addEventListener('click', () => ($('cmp-add').hidden ? openAddPanel() : closeAddPanel()));
+    $('cmp-add-close').addEventListener('click', closeAddPanel);
+    $('cmp-add-form').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+    $('cmp-add').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAddPanel(); });
+    ext.setHint($('cmp-add-open'), '題名・自治体名で例規を探して、表の右端に足します\n最初は基準の例規の題名から自治体名を外した語が入っています（同じ題名の他の自治体の例規が見つかります）');
     $('cmp-print-portrait').addEventListener('click', () => printTable('portrait'));
     $('cmp-print-landscape').addEventListener('click', () => printTable('landscape'));
     const printHint = '\n閉じている行も条文を開いて刷ります（「違いのある行だけ」等の絞り込みはそのまま）。PDF にするときは、印刷の画面で送信先を「PDF に保存」にしてください';
     ext.setHint($('cmp-print-portrait'), `A4 縦で印刷します。列が2〜3件の表に向いています${printHint}`);
     ext.setHint($('cmp-print-landscape'), `A4 横で印刷します。列が多い表に向いています${printHint}`);
-    document.title = `条文比較表（${state.docs.length}件） - 条例Webアーカイブひもとき`;
     render();
   }
 
   // テスト用の公開
-  ext.compareView = { formatReikiNumber, readIds, toDoc, state, realign, applyDefaultOpen, render, printTable, OPEN_ALL_LIMIT };
+  ext.compareView = { formatReikiNumber, readIds, toDoc, state, realign, applyDefaultOpen, render, printTable, OPEN_ALL_LIMIT, searchReiki, addDoc };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

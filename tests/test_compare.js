@@ -528,6 +528,71 @@ async function main() {
     assert.ok(doc.getElementById('cmp-print-portrait').getAttribute('data-egov-hint').includes('PDF に保存'));
   });
 
+  await runTest('例規を足す: 検索語は語ごとに題名・自治体名のどれかに含むものを、最新の版だけ探す', () => {
+    const C = coreWindow().egovExt.compare;
+    const q = C.buildSearchQuery('空家等　萩市');
+    assert.strictEqual(q.fq, 'collection:latest');
+    assert.strictEqual(q.q, '(title:"空家等" OR city:"空家等" OR prefecture:"空家等") AND (title:"萩市" OR city:"萩市" OR prefecture:"萩市")');
+    assert.ok(!C.buildSearchQuery('a"b\\c').q.includes('\\'), '引用符・円記号は問い合わせを壊さないよう外す');
+    assert.strictEqual(C.buildSearchQuery('   '), null);
+  });
+
+  await runTest('比較表の画面: 「＋例規を足す」で題名を検索し、選んだ例規を1回の問い合わせで取って右端の列に足す', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const ALL = {
+      'c1-a': { id: 'c1-a', title: '五島市空家等対策の推進に関する条例', city: '五島市', prefecture: '長崎県', content: d1Body('五島市', GOTO) },
+      'c1-b': { id: 'c1-b', title: '小値賀町空家等対策の推進に関する条例', city: '小値賀町', prefecture: '長崎県', content: grBody(OJIKA) },
+      'c1-c': { id: 'c1-c', title: '八幡浜市空家等対策の推進に関する条例', city: '八幡浜市', prefecture: '愛媛県', reiki_numbers: ['2019/05/01 条例第1号'], content: grBody(YAWATAHAMA) }
+    };
+    const calls = [];
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.history.replaceState = (a, b, url) => { w.__lastUrl = url; };
+    w.fetch = async (url) => {
+      const params = new URL(String(url)).searchParams;
+      calls.push({ q: params.get('q'), fq: params.get('fq'), fl: params.get('fl') });
+      const q = params.get('q');
+      let docs;
+      if (q.startsWith('id:')) docs = Object.values(ALL).filter(d => q.includes(`"${d.id}"`));
+      else docs = Object.values(ALL).map(d => ({ id: d.id, title: d.title, city: d.city, prefecture: d.prefecture, reiki_numbers: d.reiki_numbers }));
+      return { ok: true, status: 200, json: async () => ({ response: { numFound: docs.length, docs } }) };
+    };
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
+    const doc = w.document;
+    assert.strictEqual(calls.length, 1, '開いたときの問い合わせは1回だけ');
+
+    doc.getElementById('cmp-add-open').click();
+    assert.strictEqual(doc.getElementById('cmp-add').hidden, false);
+    assert.strictEqual(doc.getElementById('cmp-add-query').value, '空家等対策の推進に関する条例', '基準の題名から自治体名を外した語が入る');
+    assert.strictEqual(calls.length, 1, '欄を開いただけでは問い合わせない');
+
+    doc.getElementById('cmp-add-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+    for (let i = 0; i < 50 && !doc.querySelector('.cmp-add-item'); i++) await wait(10);
+    assert.strictEqual(calls.length, 2);
+    assert.ok(calls[1].q.includes('title:"空家等対策の推進に関する条例"'), calls[1].q);
+    assert.strictEqual(calls[1].fq, 'collection:latest', '最新の版だけ');
+    assert.ok(!calls[1].fl.includes('content'), '検索では本文を取らない');
+    const items = Array.from(doc.querySelectorAll('.cmp-add-item'));
+    assert.strictEqual(items.length, 3);
+    const btnOf = (city) => items.find(li => li.textContent.includes(city)).querySelector('.cmp-add-btn');
+    assert.strictEqual(btnOf('五島市').textContent, '表にあります');
+    assert.strictEqual(btnOf('五島市').disabled, true);
+
+    btnOf('八幡浜市').click();
+    for (let i = 0; i < 50 && doc.querySelectorAll('thead .cmp-doc').length < 3; i++) await wait(10);
+    assert.strictEqual(calls.length, 3, '足すときの問い合わせは1回');
+    assert.strictEqual(calls[2].q, 'id:("c1-c")');
+    const heads = Array.from(doc.querySelectorAll('thead .cmp-doc-title')).map(a => a.textContent);
+    eq(heads, ['五島市空家等対策の推進に関する条例', '小値賀町空家等対策の推進に関する条例', '八幡浜市空家等対策の推進に関する条例'], '基準はそのまま、右端に足す');
+    assert.ok(String(w.__lastUrl).includes('ids=c1-a%2Cc1-b%2Cc1-c'), 'URL の ids にも足す（読み込み直しても残る）');
+    assert.ok(doc.title.startsWith('条文比較表（3件）'), 'タブの名前の件数も変える');
+    const after = Array.from(doc.querySelectorAll('.cmp-add-item')).find(li => li.textContent.includes('八幡浜市')).querySelector('.cmp-add-btn');
+    assert.strictEqual(after.textContent, '表にあります');
+    assert.ok(doc.getElementById('cmp-add-status').textContent.includes('足しました'));
+  });
+
   await runTest('背景処理: 比較表を押したタブと同じウィンドウの右隣に開き、送り元に返事をする', () => {
     const created = [];
     const responses = [];

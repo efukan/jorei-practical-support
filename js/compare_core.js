@@ -61,6 +61,22 @@ window.egovExt = window.egovExt || {};
     return String(place || '').split(/[\s　]+/).map(s => s.trim()).filter(Boolean);
   };
 
+  /**
+   * 比較表の画面の「例規を足す」の検索語を、条例Webアーカイブの Solr の問い合わせにする。
+   * 空白で区切った語ごとに「題名・市区町村名・都道府県名のどれかに含む」とし、すべての語を満たすものを探す
+   * （「空家等 萩市」）。最新の版だけにする（同じ例規の古い版が並ばないように）。
+   * @param {string} text
+   * @returns {{ q: string, fq: string }|null} 語が無ければ null
+   */
+  compare.buildSearchQuery = function(text) {
+    const words = String(text || '').normalize('NFKC')
+      .replace(/["\\]/g, ' ')
+      .split(/\s+/).map(w => w.trim()).filter(Boolean).slice(0, 5);
+    if (!words.length) return null;
+    const q = words.map(w => `(title:"${w}" OR city:"${w}" OR prefecture:"${w}")`).join(' AND ');
+    return { q, fq: 'collection:latest' };
+  };
+
   /* ------------------------------------------------------------------ */
   /* 見出しの正規化                                                       */
   /* ------------------------------------------------------------------ */

@@ -342,6 +342,91 @@ main {
   color: var(--cmp-muted);
 }
 
+.cmp-btn-quiet { border-color: var(--cmp-line); color: var(--cmp-muted); }
+
+/* 例規を足す（検索して列に加える） */
+.cmp-add {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--cmp-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.cmp-add[hidden] { display: none; }
+
+.cmp-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.cmp-add-form input {
+  width: 26em;
+  max-width: 60vw;
+  padding: 4px 8px;
+  border: 1px solid var(--cmp-line);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.cmp-add-tip {
+  color: var(--cmp-muted);
+  font-size: 12px;
+}
+
+.cmp-add-status {
+  margin: 8px 0 4px;
+  color: var(--cmp-muted);
+  font-size: 13px;
+}
+
+.cmp-add-status:empty { display: none; }
+
+.cmp-add-status.is-error { color: #8a1f1f; }
+
+.cmp-add-list {
+  max-height: 16em;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.cmp-add-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 2px;
+  border-top: 1px solid #eef0f2;
+}
+
+.cmp-add-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.cmp-add-place, .cmp-add-number {
+  color: var(--cmp-muted);
+  font-size: 12px;
+}
+
+.cmp-add-title {
+  color: var(--cmp-text);
+  text-decoration: none;
+}
+
+.cmp-add-title:hover { text-decoration: underline; }
+
+.cmp-add-btn { flex: none; }
+
+.cmp-add-btn:disabled { cursor: default; opacity: 0.6; }
+
 .cmp-print-group {
   display: inline-flex;
   gap: 6px;
@@ -361,7 +446,7 @@ main {
   .cmp-header { position: static; padding: 0 0 4px; border-bottom: 1px solid #999; }
   .cmp-brand img { width: 18px; height: 18px; }
   .cmp-brand h1 { font-size: 13pt; }
-  .cmp-sub,
+  .cmp-sub, .cmp-add,
   .cmp-toolbar, .cmp-doc-tools, .cmp-caret, .egov-ext-hint { display: none !important; }
   main { padding: 4px 0 0; }
   .cmp-print-meta { display: block; margin: 0 0 2px; color: #444; font-size: 8pt; }

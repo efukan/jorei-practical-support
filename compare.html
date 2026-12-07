@@ -23,6 +23,7 @@
       <label class="cmp-check"><input type="checkbox" id="cmp-diff" checked> 基準と違う字に色を付ける</label>
       <label class="cmp-check"><input type="checkbox" id="cmp-onlydiff"> 違いのある行だけ</label>
       <label class="cmp-check"><input type="checkbox" id="cmp-partial"> 一部の例規にしかない条だけ</label>
+      <button type="button" id="cmp-add-open" class="cmp-btn" aria-expanded="false" aria-controls="cmp-add">＋例規を足す</button>
       <button type="button" id="cmp-expand" class="cmp-btn">すべて開く</button>
       <button type="button" id="cmp-csv" class="cmp-btn">CSVで保存</button>
       <span class="cmp-print-group" role="group" aria-label="印刷・PDF">
@@ -33,6 +34,18 @@
   </header>
 
   <main id="cmp-main">
+    <section class="cmp-add" id="cmp-add" hidden aria-label="比較表に例規を足す">
+      <form class="cmp-add-form" id="cmp-add-form">
+        <label class="cmp-field">題名・自治体名
+          <input type="search" id="cmp-add-query" autocomplete="off" spellcheck="false">
+        </label>
+        <button type="submit" class="cmp-btn">検索</button>
+        <button type="button" class="cmp-btn cmp-btn-quiet" id="cmp-add-close">閉じる</button>
+        <span class="cmp-add-tip">空白で区切ると、すべての語を含む例規を探します（例: 「空家等 山口県」）。最新の版だけを出します。</span>
+      </form>
+      <p class="cmp-add-status" id="cmp-add-status" role="status"></p>
+      <ul class="cmp-add-list" id="cmp-add-list"></ul>
+    </section>
     <p class="cmp-print-meta" id="cmp-print-meta"></p>
     <p class="cmp-status" id="cmp-status">読み込んでいます…</p>
     <div class="cmp-legend" id="cmp-legend" hidden>
