@@ -25,10 +25,15 @@
       <label class="cmp-check"><input type="checkbox" id="cmp-partial"> 一部の例規にしかない条だけ</label>
       <button type="button" id="cmp-expand" class="cmp-btn">すべて開く</button>
       <button type="button" id="cmp-csv" class="cmp-btn">CSVで保存</button>
+      <span class="cmp-print-group" role="group" aria-label="印刷・PDF">
+        <button type="button" id="cmp-print-portrait" class="cmp-btn">縦で印刷</button>
+        <button type="button" id="cmp-print-landscape" class="cmp-btn">横で印刷</button>
+      </span>
     </div>
   </header>
 
   <main id="cmp-main">
+    <p class="cmp-print-meta" id="cmp-print-meta"></p>
     <p class="cmp-status" id="cmp-status">読み込んでいます…</p>
     <div class="cmp-legend" id="cmp-legend" hidden>
       <span><ins>この例規にしかない字</ins></span>

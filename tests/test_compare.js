@@ -487,6 +487,47 @@ async function main() {
     assert.ok(/^一致 \d+%$/.test(badgeOf('（委員）').textContent), '閉じた行にも一致率');
   });
 
+  await runTest('比較表の画面: 縦・横で印刷するときは用紙の向きを決め、閉じた行も開いて刷り、刷り終えたら元に戻す', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    assert.ok(html.includes('href="css/hint.css"'), '比較表の画面でもボタンの説明の見た目を読む');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const SAMPLE = [
+      { id: 'c1-a', title: '五島市空家条例', city: '五島市', prefecture: '長崎県', content: d1Body('五島市', GOTO) },
+      { id: 'c1-b', title: '小値賀町空家条例', city: '小値賀町', prefecture: '長崎県', content: grBody(OJIKA) }
+    ];
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.fetch = async () => ({ ok: true, status: 200, json: async () => ({ response: { docs: SAMPLE } }) });
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
+    const doc = w.document;
+    doc.getElementById('cmp-expand').click(); // すべて閉じる
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 0);
+    const seen = [];
+    w.print = () => {
+      seen.push({
+        page: doc.getElementById('cmp-page-style').textContent,
+        mode: doc.documentElement.dataset.print,
+        open: doc.querySelectorAll('tbody .cmp-row.is-open').length,
+        rows: doc.querySelectorAll('tbody .cmp-row').length,
+        meta: doc.getElementById('cmp-print-meta').textContent
+      });
+    };
+    doc.getElementById('cmp-print-landscape').click();
+    assert.strictEqual(seen.length, 1);
+    assert.ok(seen[0].page.includes('size: A4 landscape'), seen[0].page);
+    assert.strictEqual(seen[0].mode, 'landscape');
+    assert.strictEqual(seen[0].open, seen[0].rows, '閉じた行も開いて刷る');
+    assert.ok(seen[0].meta.includes('印刷') && seen[0].meta.includes('基準: 長崎県 五島市 五島市空家条例') && seen[0].meta.includes('出典'), seen[0].meta);
+    await wait(10);
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 0, '刷り終えたら閉じた状態に戻す');
+    assert.strictEqual(doc.documentElement.dataset.print, undefined);
+    assert.strictEqual(doc.getElementById('cmp-page-style').textContent, '', 'Ctrl+P では向きを決めない');
+    doc.getElementById('cmp-print-portrait').click();
+    assert.ok(seen[1].page.includes('size: A4 portrait'));
+    assert.ok(doc.getElementById('cmp-print-portrait').getAttribute('data-egov-hint').includes('PDF に保存'));
+  });
+
   await runTest('背景処理: 比較表を押したタブと同じウィンドウの右隣に開き、送り元に返事をする', () => {
     const created = [];
     const responses = [];

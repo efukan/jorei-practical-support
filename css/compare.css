@@ -342,9 +342,61 @@ main {
   color: var(--cmp-muted);
 }
 
+.cmp-print-group {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* 印刷の日付・基準・出典（画面には出さない） */
+.cmp-print-meta { display: none; }
+
+/* ----- 印刷・PDF（縦・横とも。向きは compare.js が @page で決める） -----
+   表を用紙の幅に収め（列は同じ幅）、見出しの行をページごとに繰り返し、違う字の色・札の色も刷る */
 @media print {
-  .cmp-header { position: static; }
-  .cmp-toolbar, .cmp-doc-tools, .cmp-caret { display: none !important; }
-  .cmp-scroll { overflow: visible; max-height: none; border: 0; }
+  :root {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body { background: #fff; font-size: 9pt; }
+  .cmp-header { position: static; padding: 0 0 4px; border-bottom: 1px solid #999; }
+  .cmp-brand img { width: 18px; height: 18px; }
+  .cmp-brand h1 { font-size: 13pt; }
+  .cmp-sub,
+  .cmp-toolbar, .cmp-doc-tools, .cmp-caret, .egov-ext-hint { display: none !important; }
+  main { padding: 4px 0 0; }
+  .cmp-print-meta { display: block; margin: 0 0 2px; color: #444; font-size: 8pt; }
+  .cmp-status { margin: 0 0 2px; font-size: 8pt; }
+  .cmp-legend { margin: 0 0 4px; font-size: 8pt; }
+  .cmp-note { font-size: 8pt; }
+
+  .cmp-scroll { overflow: visible; max-height: none; border: 0; border-radius: 0; }
+  .cmp-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+    border-top: 1px solid #999;
+    border-left: 1px solid #999;
+  }
+  .cmp-table th, .cmp-table td { border-color: #999; }
+  .cmp-table thead { display: table-header-group; }
   .cmp-table thead th, .cmp-cap { position: static; }
+  /* 行はページの途中で分かれてよい（分けないと、長い行が次のページへ送られ、大きな空きができる）。
+     条文の1行が2ページに割れないよう、段落の頭と終わりは2行ずつ残す */
+  .cmp-art { orphans: 2; widows: 2; }
+  .cmp-cap { width: 6.5em; min-width: 0; max-width: none; padding: 3px 4px; }
+  .cmp-doc { min-width: 0; max-width: none; padding: 4px 5px; }
+  .cmp-doc-title { font-size: 9pt; }
+  .cmp-doc-place, .cmp-doc-number { font-size: 7.5pt; }
+  .cmp-cell { padding: 3px 5px; }
+  .cmp-toggle { font-size: 8.5pt; }
+  .cmp-count { margin-left: 0; font-size: 7pt; }
+  .cmp-art { font-size: 9pt; line-height: 1.55; }
+  .cmp-match { font-size: 7pt; line-height: 14px; }
+  .cmp-label + .cmp-match { margin-left: 4px; }
+
+  /* 横は見出しの列を少し広く・字を少し大きく。5件以上の列は小さく */
+  :root[data-print="landscape"] .cmp-cap { width: 8em; }
+  :root[data-print="landscape"] .cmp-art { font-size: 9.5pt; }
+  .cmp-table[data-density="dense"] .cmp-art { font-size: 7.5pt; line-height: 1.45; }
+  .cmp-table[data-density="dense"] .cmp-doc-title { font-size: 8pt; }
 }

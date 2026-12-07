@@ -342,6 +342,8 @@
 
     const table = el('table', 'cmp-table');
     table.style.setProperty('--cmp-cols', String(state.columns.length));
+    // 印刷では列の数で字の大きさを変える（5件以上は小さく）
+    table.dataset.density = state.columns.length >= 5 ? 'dense' : 'normal';
     table.appendChild(buildHeader());
     const tbody = el('tbody');
     let shown = 0;
@@ -393,6 +395,62 @@
     realign();
     applyDefaultOpen();
     render();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 印刷・PDF                                                           */
+  /* ------------------------------------------------------------------ */
+
+  const PAGE_STYLE_ID = 'cmp-page-style';
+
+  /**
+   * 縦（A4 縦）・横（A4 横）で印刷する。PDF にするときは、印刷の画面で送信先を「PDF に保存」にする。
+   * 閉じている行も条文を開いて刷り（絞り込みはそのまま）、刷り終えたら画面を元に戻す。
+   * 用紙の向きは @page で決める（Ctrl+P で開いたときは向きを決めず、印刷の画面で選べるようにする）
+   * @param {'portrait'|'landscape'} orientation
+   */
+  function printTable(orientation) {
+    let pageStyle = document.getElementById(PAGE_STYLE_ID);
+    if (!pageStyle) {
+      pageStyle = document.createElement('style');
+      pageStyle.id = PAGE_STYLE_ID;
+      document.head.appendChild(pageStyle);
+    }
+    pageStyle.textContent = `@page { size: A4 ${orientation}; margin: 10mm 8mm 12mm; }`;
+    document.documentElement.dataset.print = orientation;
+
+    const now = new Date();
+    const base = state.columns[0];
+    $('cmp-print-meta').textContent =
+      `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 印刷` +
+      (base ? `　基準: ${base.place ? `${base.place} ` : ''}${base.title}` : '') +
+      '　出典: 条例Webアーカイブデータベース（同志社大学）';
+
+    const before = { allOpen: state.allOpen, open: state.open };
+    const reopen = !state.allOpen;
+    if (reopen) {
+      state.allOpen = true;
+      render();
+    }
+    if (ext.hideHint) ext.hideHint();
+
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      window.removeEventListener('afterprint', restore);
+      pageStyle.textContent = '';
+      delete document.documentElement.dataset.print;
+      if (reopen) {
+        state.allOpen = before.allOpen;
+        state.open = before.open;
+        render();
+      }
+    };
+    window.addEventListener('afterprint', restore);
+    window.print();
+    // Chrome の window.print() は印刷の画面を閉じるまで戻らない。afterprint が来ない環境でも元に戻す
+    setTimeout(restore, 0);
   }
 
   function downloadCsv() {
@@ -473,12 +531,17 @@
       render();
     });
     $('cmp-csv').addEventListener('click', downloadCsv);
+    $('cmp-print-portrait').addEventListener('click', () => printTable('portrait'));
+    $('cmp-print-landscape').addEventListener('click', () => printTable('landscape'));
+    const printHint = '\n閉じている行も条文を開いて刷ります（「違いのある行だけ」等の絞り込みはそのまま）。PDF にするときは、印刷の画面で送信先を「PDF に保存」にしてください';
+    ext.setHint($('cmp-print-portrait'), `A4 縦で印刷します。列が2〜3件の表に向いています${printHint}`);
+    ext.setHint($('cmp-print-landscape'), `A4 横で印刷します。列が多い表に向いています${printHint}`);
     document.title = `条文比較表（${state.docs.length}件） - 条例Webアーカイブひもとき`;
     render();
   }
 
   // テスト用の公開
-  ext.compareView = { formatReikiNumber, readIds, toDoc, state, realign, applyDefaultOpen, render, OPEN_ALL_LIMIT };
+  ext.compareView = { formatReikiNumber, readIds, toDoc, state, realign, applyDefaultOpen, render, printTable, OPEN_ALL_LIMIT };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
