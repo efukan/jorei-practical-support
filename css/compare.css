@@ -3,14 +3,20 @@
    ============================================================ */
 
 :root {
+  /* 色・形・字は、条文ページのヘッダーに拡張機能が置く部品（切り替えボタン・条文ジャンプ。css/style.css）と
+     条例Webアーカイブのサイトの紺（#195872）にそろえる（2026-12-07、利用者の希望） */
   --cmp-font: "BIZ UDGothic", "MS Gothic", "Osaka-Mono", "Hiragino Kaku Gothic ProN", monospace;
-  --cmp-ui-font: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
-  --cmp-accent: #0f766e;
-  --cmp-accent-weak: #e6f4f2;
-  --cmp-line: #d9dee3;
-  --cmp-text: #1f2933;
-  --cmp-muted: #5f6b76;
-  --cmp-bg: #f6f7f8;
+  --cmp-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
+  --cmp-accent: #195872;
+  --cmp-accent-weak: #e2eef3;
+  --cmp-accent-weak-hover: #d1e4ec;
+  --cmp-accent-hover-bg: rgba(25, 88, 114, 0.08);
+  --cmp-line: #dadce0;
+  --cmp-text: #202124;
+  --cmp-ui-text: #3c4043;
+  --cmp-muted: #5f6368;
+  --cmp-bg: #f5f6f7;
+  --cmp-field-bg: #f1f3f4;
   --cmp-ins-bg: #dcfce7;
   --cmp-ins-text: #14532d;
   --cmp-del-bg: #fee2e2;
@@ -19,7 +25,12 @@
 
 * { box-sizing: border-box; }
 
+/* 画面いっぱいの縦の並び（ヘッダー → 件数・凡例 → 表）。表が残りの高さを全部使い、表の中だけがスクロールする */
+html, body { height: 100%; }
+
 body {
+  display: flex;
+  flex-direction: column;
   margin: 0;
   background: var(--cmp-bg);
   color: var(--cmp-text);
@@ -27,87 +38,188 @@ body {
   font-size: 14px;
 }
 
+/* ヘッダーは1行（幅が足りないときだけ折り返す） */
 .cmp-header {
-  position: sticky;
-  top: 0;
+  flex: none;
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 24px;
-  padding: 10px 20px;
+  gap: 8px 16px;
+  padding: 10px 16px;
   background: #fff;
-  border-bottom: 1px solid var(--cmp-line);
+  border-bottom: 1px solid #e8eaed;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.08);
 }
 
 .cmp-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .cmp-brand h1 {
   margin: 0;
-  font-size: 18px;
-}
-
-.cmp-sub {
-  margin: 2px 0 0;
-  color: var(--cmp-muted);
-  font-size: 12px;
+  color: var(--cmp-text);
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: help;
 }
 
 .cmp-toolbar {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 8px 14px;
 }
 
 .cmp-toolbar[hidden] { display: none; }
 
-.cmp-field {
+.cmp-toolbar-end {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
+}
+
+.cmp-field {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--cmp-muted);
   font-size: 13px;
 }
 
 .cmp-field select {
-  max-width: 22em;
-  padding: 4px 6px;
+  max-width: 14em;
+  height: 32px;
+  padding: 0 28px 0 12px;
+  border: 1.5px solid var(--cmp-line);
+  border-radius: 20px;
+  background: var(--cmp-field-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235f6368' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center;
+  color: var(--cmp-ui-text);
   font: inherit;
+  font-size: 12.5px;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
+
+.cmp-field select:hover { border-color: #c4c7c9; }
+
+.cmp-field select:focus-visible {
+  border-color: var(--cmp-accent);
+  background-color: #fff;
+  box-shadow: 0 0 0 3px rgba(25, 88, 114, 0.15);
+  outline: none;
+}
+
+.cmp-check input { accent-color: var(--cmp-accent); }
 
 .cmp-check {
   display: flex;
   align-items: center;
   gap: 4px;
   font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .cmp-btn {
-  padding: 5px 12px;
-  border: 1px solid var(--cmp-accent);
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 1.5px solid var(--cmp-line);
+  border-radius: 20px;
   background: #fff;
+  color: var(--cmp-ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.cmp-btn:hover { background: var(--cmp-accent-hover-bg); color: var(--cmp-accent); }
+
+.cmp-btn:focus-visible { outline: 2px solid var(--cmp-accent); outline-offset: 2px; }
+
+/* 主な操作（例規を足す）は、切り替えボタンのオンの形（薄い紺の地） */
+.cmp-btn-primary {
+  border-color: transparent;
+  background: var(--cmp-accent-weak);
   color: var(--cmp-accent);
+}
+
+.cmp-btn-primary:hover { background: var(--cmp-accent-weak-hover); }
+
+/* 「保存・印刷」の小さなメニュー */
+.cmp-menu { position: relative; }
+
+.cmp-menu > summary { list-style: none; }
+
+.cmp-menu > summary::-webkit-details-marker { display: none; }
+
+.cmp-menu > summary::after { content: "▼"; margin-left: 6px; font-size: 8px; }
+
+.cmp-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 11em;
+  padding: 6px;
+  border: 1px solid var(--cmp-line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+
+.cmp-menu-list button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--cmp-text);
   font: inherit;
   font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.cmp-btn:hover { background: var(--cmp-accent-weak); }
+.cmp-menu-list button:hover,
+.cmp-menu-list button:focus-visible { background: var(--cmp-accent-hover-bg); color: var(--cmp-accent); outline: none; }
 
 main {
-  padding: 12px 20px 40px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 20px 16px;
+}
+
+/* 件数と凡例は1行 */
+.cmp-info {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+  margin: 0 0 10px;
 }
 
 .cmp-status {
-  margin: 0 0 8px;
+  margin: 0;
   color: var(--cmp-muted);
+  font-size: 13px;
 }
 
 .cmp-status.is-error {
@@ -121,24 +233,26 @@ main {
 .cmp-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
-  margin: 0 0 10px;
+  gap: 2px 12px;
   color: var(--cmp-muted);
   font-size: 12px;
 }
 
 .cmp-legend[hidden] { display: none; }
 
-.cmp-note {
-  margin: 12px 0 0;
-  color: var(--cmp-muted);
-  font-size: 12px;
+.cmp-legend-note {
+  border-bottom: 1px dotted currentColor;
+  cursor: help;
 }
+
+/* 並べ方の断り書きは、画面では題名の札に回し、印刷にだけ出す */
+.cmp-note { display: none; }
 
 /* 表は横にスクロール。見出しの列と例規の行は固定 */
 .cmp-scroll {
+  flex: 1 1 auto;
+  min-height: 12em;
   overflow: auto;
-  max-height: calc(100vh - 150px);
   border: 1px solid var(--cmp-line);
   border-radius: 8px;
   background: #fff;
@@ -162,7 +276,7 @@ main {
   position: sticky;
   top: 0;
   z-index: 3;
-  background: #fbfcfc;
+  background: #f8f9fa;
 }
 
 .cmp-cap {
@@ -172,8 +286,8 @@ main {
   width: 13em;
   min-width: 11em;
   max-width: 15em;
-  padding: 6px 8px;
-  background: #fbfcfc;
+  padding: 10px 10px;
+  background: #f8f9fa;
   font-weight: normal;
 }
 
@@ -186,20 +300,24 @@ main {
 .cmp-doc {
   min-width: 20em;
   max-width: 34em;
-  padding: 8px 10px;
+  padding: 8px 12px;
   font-weight: normal;
 }
 
-.cmp-doc.is-base { background: var(--cmp-accent-weak) !important; }
+.cmp-doc.is-base { background: #e8f1f5 !important; }
 
-.cmp-doc-place {
+.cmp-doc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
   color: var(--cmp-muted);
   font-size: 12px;
 }
 
 .cmp-doc-title {
   display: block;
-  margin: 2px 0;
+  margin: 4px 0 0;
   color: var(--cmp-text);
   font-weight: 600;
   text-decoration: none;
@@ -207,37 +325,35 @@ main {
 
 .cmp-doc-title:hover { text-decoration: underline; }
 
-.cmp-doc-number {
-  color: var(--cmp-muted);
-  font-size: 12px;
-}
-
 .cmp-doc-tools {
-  display: flex;
+  display: inline-flex;
   gap: 6px;
-  margin-top: 6px;
+  margin-left: auto;
 }
 
 .cmp-base-badge {
-  padding: 1px 8px;
-  border-radius: 999px;
+  padding: 2px 9px;
+  border-radius: 12px;
   background: var(--cmp-accent);
   color: #fff;
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
 .cmp-mini {
-  padding: 1px 8px;
-  border: 1px solid var(--cmp-line);
-  border-radius: 999px;
+  padding: 2px 9px;
+  border: 1.5px solid var(--cmp-line);
+  border-radius: 12px;
   background: #fff;
   color: var(--cmp-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 700;
   cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
 }
 
-.cmp-mini:hover { border-color: var(--cmp-accent); color: var(--cmp-accent); }
+.cmp-mini:hover { background: var(--cmp-accent-hover-bg); color: var(--cmp-accent); }
 
 .cmp-toggle {
   display: flex;
@@ -271,10 +387,10 @@ main {
 .cmp-row.is-partial .cmp-count { color: #b45309; }
 
 .cmp-cell {
-  padding: 6px 10px;
+  padding: 10px 14px;
 }
 
-.cmp-cell.is-base { background: #f7fbfa; }
+.cmp-cell.is-base { background: #f6fafb; }
 
 .cmp-cell.is-empty { background: repeating-linear-gradient(135deg, #fafafa, #fafafa 6px, #f2f3f4 6px, #f2f3f4 12px); }
 
@@ -282,14 +398,127 @@ main {
 
 .cmp-label { color: var(--cmp-muted); }
 
-.cmp-own-caption {
-  margin-bottom: 2px;
-  color: var(--cmp-muted);
-  font-size: 12px;
+/* 一致率の札と、この例規の見出し（行の見出しと違うとき）を置く帯。帯が要る行では、条文のあるセルすべてに
+   同じ高さで置き（基準の列は空の帯）、どの列も条文の始まりの高さをそろえる */
+.cmp-cell-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  margin: 0 0 4px;
+  font-family: var(--cmp-ui-font);
 }
 
-.cmp-match-line {
-  margin-bottom: 2px;
+.cmp-cell-strip .cmp-match { flex: none; margin-left: auto; }
+
+.cmp-own-caption {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cmp-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 表示の切り替え（違う字に色・一致率）は、凡例と同じ行に置く */
+.cmp-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.cmp-view[hidden] { display: none; }
+
+.cmp-view .cmp-check { font-size: 12px; color: var(--cmp-muted); }
+
+.cmp-view .cmp-view-field { font-size: 12px; }
+
+/* オン・オフの切り替え（一致率）。条文ページのヘッダーの切り替えボタン（.egov-ext-quick-btn）と同じ形・色 */
+.cmp-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border: 1.5px solid var(--cmp-line);
+  border-radius: 14px;
+  background: #fff;
+  color: #80868b;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.cmp-pill input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cmp-pill-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.cmp-pill:hover { background: var(--cmp-accent-hover-bg); color: var(--cmp-ui-text); }
+
+.cmp-pill:has(input:checked) {
+  border-color: transparent;
+  background: var(--cmp-accent-weak);
+  color: var(--cmp-accent);
+}
+
+.cmp-pill:has(input:checked):hover { background: var(--cmp-accent-weak-hover); }
+
+.cmp-pill:has(input:checked) .cmp-pill-dot {
+  border-color: var(--cmp-accent);
+  background: var(--cmp-accent);
+}
+
+.cmp-pill:has(input:focus-visible) { outline: 2px solid var(--cmp-accent); outline-offset: 2px; }
+
+.cmp-view .cmp-view-field select { height: 26px; padding: 0 26px 0 10px; font-size: 12px; background-position: right 10px center; }
+
+.cmp-legend-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+/* 基準にしか無い部分の印（乗せると基準の字が出る）。字の流れをなるべく乱さないよう小さく上に寄せる */
+.cmp-del-mark {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: #fde4d3;
+  color: #c2410c;
+  font-family: var(--cmp-ui-font);
+  font-size: 10px;
+  line-height: 1;
+  vertical-align: 3px;
+  cursor: help;
+}
+
+.cmp-del-mark:hover { background: #fbc9a6; color: #7c2d12; }
+
+/* 書きぶりが大きく違う条で、基準と共通する部分 */
+.cmp-common {
+  text-decoration: underline;
+  text-decoration-color: #3b82f6;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 
 /* 基準との一致率の札。目立たせすぎない（書きぶりが違う条が多い告示どうしでも、うるさくならないように） */
@@ -342,14 +571,15 @@ main {
   color: var(--cmp-muted);
 }
 
-.cmp-btn-quiet { border-color: var(--cmp-line); color: var(--cmp-muted); }
+.cmp-btn-quiet { color: var(--cmp-muted); }
 
 /* 例規を足す（検索して列に加える） */
 .cmp-add {
-  margin: 0 0 12px;
-  padding: 10px 12px;
+  flex: none;
+  margin: 0 0 8px;
+  padding: 10px 14px;
   border: 1px solid var(--cmp-line);
-  border-radius: 8px;
+  border-radius: 12px;
   background: #fff;
 }
 
@@ -365,10 +595,21 @@ main {
 .cmp-add-form input {
   width: 26em;
   max-width: 60vw;
-  padding: 4px 8px;
-  border: 1px solid var(--cmp-line);
-  border-radius: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1.5px solid var(--cmp-line);
+  border-radius: 20px;
+  background: var(--cmp-field-bg);
+  color: var(--cmp-ui-text);
   font: inherit;
+  font-size: 13px;
+}
+
+.cmp-add-form input:focus-visible {
+  border-color: var(--cmp-accent);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(25, 88, 114, 0.15);
+  outline: none;
 }
 
 .cmp-add-tip {
@@ -442,11 +683,18 @@ main {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  body { background: #fff; font-size: 9pt; }
+  html, body { height: auto; }
+  body { display: block; background: #fff; font-size: 9pt; }
+  main { display: block; }
+  .cmp-info { display: block; }
+  .cmp-note { display: block; }
+  .cmp-view .cmp-check, .cmp-view .cmp-view-field, .cmp-view .cmp-pill { display: none; }
+  .cmp-legend-note { border-bottom: 0; }
+  .cmp-legend-note::after { content: "：自治体名・「市」「町」の違い、数字の書き方（「十二」と「１２」）の違い、読点「，」「、」の違い"; }
   .cmp-header { position: static; padding: 0 0 4px; border-bottom: 1px solid #999; }
   .cmp-brand img { width: 18px; height: 18px; }
   .cmp-brand h1 { font-size: 13pt; }
-  .cmp-sub, .cmp-add,
+  .cmp-add, .cmp-menu,
   .cmp-toolbar, .cmp-doc-tools, .cmp-caret, .egov-ext-hint { display: none !important; }
   main { padding: 4px 0 0; }
   .cmp-print-meta { display: block; margin: 0 0 2px; color: #444; font-size: 8pt; }

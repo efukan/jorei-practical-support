@@ -8,27 +8,34 @@
   <link rel="stylesheet" href="css/hint.css">
 </head>
 <body>
+  <!-- ヘッダーは1行（幅が足りなければ折り返す）。条文の見える部分を広く取るため、説明は札（ボタンの説明）に回す -->
   <header class="cmp-header">
     <div class="cmp-brand">
-      <img src="icons/icon.svg" alt="" width="28" height="28">
-      <div>
-        <h1>条文比較表</h1>
-        <p class="cmp-sub">条の見出しでそろえて並べます。行の見出しを押すと条文を開け閉めできます。</p>
-      </div>
+      <img src="icons/icon.svg" alt="" width="22" height="22">
+      <h1 id="cmp-title">条文比較表</h1>
     </div>
     <div class="cmp-toolbar" id="cmp-toolbar" hidden>
-      <label class="cmp-field">基準にする例規
+      <label class="cmp-field">基準
         <select id="cmp-base"></select>
       </label>
-      <label class="cmp-check"><input type="checkbox" id="cmp-diff" checked> 基準と違う字に色を付ける</label>
-      <label class="cmp-check"><input type="checkbox" id="cmp-onlydiff"> 違いのある行だけ</label>
-      <label class="cmp-check"><input type="checkbox" id="cmp-partial"> 一部の例規にしかない条だけ</label>
-      <button type="button" id="cmp-add-open" class="cmp-btn" aria-expanded="false" aria-controls="cmp-add">＋例規を足す</button>
-      <button type="button" id="cmp-expand" class="cmp-btn">すべて開く</button>
-      <button type="button" id="cmp-csv" class="cmp-btn">CSVで保存</button>
-      <span class="cmp-print-group" role="group" aria-label="印刷・PDF">
-        <button type="button" id="cmp-print-portrait" class="cmp-btn">縦で印刷</button>
-        <button type="button" id="cmp-print-landscape" class="cmp-btn">横で印刷</button>
+      <label class="cmp-field">行
+        <select id="cmp-rows">
+          <option value="all">すべて</option>
+          <option value="diff">違いのある行だけ</option>
+          <option value="partial">一部にしかない条</option>
+        </select>
+      </label>
+      <span class="cmp-toolbar-end">
+        <button type="button" id="cmp-add-open" class="cmp-btn cmp-btn-primary" aria-expanded="false" aria-controls="cmp-add">＋例規を足す</button>
+        <button type="button" id="cmp-expand" class="cmp-btn">すべて展開</button>
+        <details class="cmp-menu" id="cmp-menu">
+          <summary class="cmp-btn">保存・印刷</summary>
+          <div class="cmp-menu-list">
+            <button type="button" id="cmp-csv">CSVで保存</button>
+            <button type="button" id="cmp-print-portrait">縦で印刷（A4）</button>
+            <button type="button" id="cmp-print-landscape">横で印刷（A4）</button>
+          </div>
+        </details>
       </span>
     </div>
   </header>
@@ -39,7 +46,7 @@
         <label class="cmp-field">題名・自治体名
           <input type="search" id="cmp-add-query" autocomplete="off" spellcheck="false">
         </label>
-        <button type="submit" class="cmp-btn">検索</button>
+        <button type="submit" class="cmp-btn cmp-btn-primary">検索</button>
         <button type="button" class="cmp-btn cmp-btn-quiet" id="cmp-add-close">閉じる</button>
         <span class="cmp-add-tip">空白で区切ると、すべての語を含む例規を探します（例: 「空家等 山口県」）。最新の版だけを出します。</span>
       </form>
@@ -47,11 +54,22 @@
       <ul class="cmp-add-list" id="cmp-add-list"></ul>
     </section>
     <p class="cmp-print-meta" id="cmp-print-meta"></p>
-    <p class="cmp-status" id="cmp-status">読み込んでいます…</p>
-    <div class="cmp-legend" id="cmp-legend" hidden>
-      <span><ins>この例規にしかない字</ins></span>
-      <span><del>基準の例規にしかない字</del></span>
-      <span>自治体名・「市」「町」の違い、数字の書き方（「十二」と「１２」）の違い、読点「，」「、」の違いは数えません。</span>
+    <!-- 件数・表示の切り替え（基準との違い・一致率）・凡例は1行。数えない違いの説明は「数えない違い」の札に -->
+    <div class="cmp-info">
+      <p class="cmp-status" id="cmp-status">読み込んでいます…</p>
+      <div class="cmp-view" id="cmp-view" hidden>
+        <label class="cmp-field cmp-view-field">基準との違い
+          <select id="cmp-diff-mode">
+            <option value="mark">表示</option>
+            <option value="inline">基準の字も並べる</option>
+            <option value="off">出さない</option>
+          </select>
+        </label>
+        <!-- 凡例は見せ方ごとに compare.js（renderLegend）が作る -->
+        <div class="cmp-legend" id="cmp-legend"></div>
+        <!-- 条文ページのヘッダーの切り替えボタン（「● 算用数字」）と同じ形。中身はチェック欄のまま -->
+        <label class="cmp-pill"><input type="checkbox" id="cmp-match" checked><span class="cmp-pill-dot" aria-hidden="true"></span>一致率</label>
+      </div>
     </div>
     <div class="cmp-scroll" id="cmp-scroll"></div>
     <p class="cmp-note" id="cmp-note" hidden>本則の条だけを並べています（附則・別表は含みません）。条文は条例Webアーカイブデータベースの収録時点のものです。</p>

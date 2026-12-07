@@ -377,9 +377,25 @@ window.egovExt = window.egovExt || {};
   compare._numberKey = numberKey;
 
   /**
+   * 語のまとまり（差分の単位）。1字ずつ比べると「の」「を」「する」が偶然そろい、色が細切れになるので、
+   * 字の種類の続きを1つの単位にする（2026-12-07）。
+   * - 条・項・号などの番号の字（第・条・項・号・章・節・款・目・編）は1字ずつ（「第４条第１項」の「第１項」だけを違いにする）
+   * - 漢字の続き・カタカナの続き・ひらがなの続き・英字の続きは、それぞれ1つ
+   * - それ以外（句読点・括弧・空白）は1字ずつ
+   */
+  const WORD_REGEX = /[第条項号章節款目編]|(?:(?![第条項号章節款目編])[㐀-䶿一-鿿豈-﫿々〆ヶ])+|[゠-ヿー]+|[ぁ-ゟ]+|[A-Za-zＡ-Ｚａ-ｚ]+|[\s\S]/g;
+
+  /** 単位を比べるための鍵。全角・半角をそろえ、「市」「町」「村」「区」を同じに、「，」「．」を「、」「。」に */
+  function wordKey(t) {
+    let k = t.normalize('NFKC').replace(/[市町村区]/g, '〓');
+    if (k === ',') k = '、';
+    else if (k === '.') k = '。';
+    return k;
+  }
+
+  /**
    * 差分の単位に分ける。自治体名は1つの単位（どの自治体名も同じとみなす）、数の並びも1つの単位
-   * （「十二」と「１２」、「三千」と「３，０００」を同じとみなす）、それ以外は1字ずつ。
-   * 「市」「町」「村」「区」は互いに同じ、「，」「．」は「、」「。」と同じとみなす。
+   * （「十二」と「１２」、「三千」と「３，０００」を同じとみなす）、それ以外は語のまとまり（WORD_REGEX）。
    */
   function tokenize(text, names) {
     const tokens = [];
@@ -387,25 +403,21 @@ window.egovExt = window.egovExt || {};
     const re = list.length ? new RegExp(list.map(escapeRegExp).join('|'), 'g') : null;
     const s = String(text || '');
     let pos = 0;
-    const pushPlain = (str) => {
-      for (const ch of str) {
-        let k = ch.normalize('NFKC');
-        if (/^[市町村区]$/.test(k)) k = '〓市';
-        else if (k === ',') k = '、';
-        else if (k === '.') k = '。';
-        tokens.push({ t: ch, k });
-      }
+    const pushWords = (str) => {
+      WORD_REGEX.lastIndex = 0;
+      let m;
+      while ((m = WORD_REGEX.exec(str)) !== null) tokens.push({ t: m[0], k: wordKey(m[0]) });
     };
     const pushChars = (str) => {
       let at = 0;
       NUMBER_RUN_REGEX.lastIndex = 0;
       let m;
       while ((m = NUMBER_RUN_REGEX.exec(str)) !== null) {
-        pushPlain(str.slice(at, m.index));
+        pushWords(str.slice(at, m.index));
         tokens.push({ t: m[0], k: `〓数${numberKey(m[0])}` });
         at = m.index + m[0].length;
       }
-      pushPlain(str.slice(at));
+      pushWords(str.slice(at));
     };
     if (re) {
       let m;
@@ -418,40 +430,25 @@ window.egovExt = window.egovExt || {};
     pushChars(s.slice(pos));
     return tokens;
   }
+  compare._tokenize = (text, names) => tokenize(text, names).map(x => x.t);
+
+  /** 単位の並びの字数（一致率は単位の数ではなく字数で数える） */
+  const charCount = (tokens) => tokens.reduce((n, x) => n + x.t.length, 0);
 
   /**
-   * other の文を、base の文と比べて「同じ部分」「違う部分」に分ける（最長共通部分列）。
-   * 自治体名・「市」「町」の違いは同じとみなす。長すぎる文は比べず、全体を同じとして返す。
-   * @param {string} base
-   * @param {string} other
-   * @param {string[]} [names] - 自治体名（両方の例規の分）
-   * @returns {{ text: string, type: 'same'|'added'|'removed' }[]} other の字の並びに、base にしか無い字（removed）を挟んだもの。
-   *   配列の ratio に一致率（0〜1。同じ単位の数 ÷ 長いほうの単位の数。長すぎて比べなかったときは null）、
-   *   dissimilar に書きぶりがまったく違うか（色を付けていない）を持つ
+   * 1つの行（項・号）どうしの差分（最長共通部分列）。
+   * @returns {{ segs: Object[], common: number }|null} common は同じ部分の字数。長すぎて比べないときは null
    */
-  compare.diffAgainstBase = function(base, other, names) {
-    const a = tokenize(base, names);
-    const b = tokenize(other, names);
+  function diffTokens(a, b) {
     const n = a.length;
     const m = b.length;
-    if (m === 0) {
-      const empty = [];
-      empty.ratio = n === 0 ? 1 : 0;
-      return empty;
-    }
-    if (n === 0 || n * m > DIFF_CELL_LIMIT) {
-      const unknown = [{ text: String(other || ''), type: 'same' }];
-      unknown.ratio = n === 0 ? 0 : null;
-      return unknown;
-    }
-
-    // dp[i][j] = a[i..], b[j..] の最長共通部分列の長さ（1次元の配列に詰める）
+    if (n * m > DIFF_CELL_LIMIT) return null;
     const w = m + 1;
-    const dp = new Uint16Array((n + 1) * w);
+    const dp = new Uint32Array((n + 1) * w);
     for (let i = n - 1; i >= 0; i--) {
       for (let j = m - 1; j >= 0; j--) {
         dp[i * w + j] = a[i].k === b[j].k
-          ? dp[(i + 1) * w + j + 1] + 1
+          ? dp[(i + 1) * w + j + 1] + b[j].t.length
           : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
       }
     }
@@ -478,27 +475,151 @@ window.egovExt = window.egovExt || {};
     }
     while (i < n) push(a[i++].t, 'removed');
     while (j < m) push(b[j++].t, 'added');
-    // 同じ字が少ない（書きぶりがまったく違う）ときは、ほぼ全体に色が付くだけで読みにくいので色を付けない
-    const common = dp[0];
-    // 一致率は「書きぶりが違う」の判定と同じ割合にする（表示の％と判定がずれないように）
-    const ratio = common / Math.max(n, m);
-    if (ratio < compare.DIFF_MIN_COMMON) {
-      const whole = [{ text: String(other || ''), type: 'same' }];
-      whole.dissimilar = true;
-      whole.ratio = ratio;
-      return whole;
-    }
-    const tidy = tidyDiff(segs);
-    tidy.ratio = ratio;
-    return tidy;
-  };
+    return { segs: tidyDiff(segs), common: dp[0] };
+  }
 
-  /** 基準と同じ字がこの割合より少ない条は、差分の色を付けない */
-  compare.DIFF_MIN_COMMON = 0.4;
+  /** 行（項・号）どうしを対応させる下限の似ている度合い。これ未満の行は、基準にしか無い行・この例規にしか無い行にする */
+  const LINE_MATCH_MIN = 0.3;
 
   /**
-   * 1字ずつの差分は、違う部分の間に偶然同じ字（「の」「を」）が1〜2字挟まって細切れになる。
-   * 違う部分に挟まれた短い同じ部分は違う部分に含め、違う部分の並びごとに「基準にしか無い字 → この例規にしか無い字」にまとめる。
+   * 項・号（条文の行）を対応させる。似ている度合いの合計がいちばん大きくなるように、順序を保って組にする
+   * （1つの項が増えただけで、後ろの項が全部ずれて比べられるのを防ぐ）。
+   * @returns {{ op: 'pair'|'del'|'ins', i?: number, j?: number }[]}
+   */
+  function alignLines(aLines, bLines) {
+    const n = aLines.length;
+    const m = bLines.length;
+    const ag = aLines.map(l => bigrams(l, 400));
+    const bg = bLines.map(l => bigrams(l, 400));
+    const sim = [];
+    for (let i = 0; i < n; i++) {
+      sim.push(new Float32Array(m));
+      for (let j = 0; j < m; j++) {
+        const v = aLines[i] === bLines[j] ? 1 : compare.similarity(ag[i], bg[j]);
+        sim[i][j] = v >= LINE_MATCH_MIN ? v : -1;
+      }
+    }
+    const w = m + 1;
+    const dp = new Float32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        let best = Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
+        if (sim[i][j] > 0) best = Math.max(best, sim[i][j] + dp[(i + 1) * w + j + 1]);
+        dp[i * w + j] = best;
+      }
+    }
+    const ops = [];
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (sim[i][j] > 0 && dp[i * w + j] === sim[i][j] + dp[(i + 1) * w + j + 1]) {
+        ops.push({ op: 'pair', i, j });
+        i++;
+        j++;
+      } else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) {
+        ops.push({ op: 'del', i });
+        i++;
+      } else {
+        ops.push({ op: 'ins', j });
+        j++;
+      }
+    }
+    while (i < n) ops.push({ op: 'del', i: i++ });
+    while (j < m) ops.push({ op: 'ins', j: j++ });
+    return ops;
+  }
+
+  /**
+   * other の文を、base の文と比べて「同じ部分」「違う部分」に分ける。
+   * 先に項・号（行）を対応させ、対応した行どうしを語のまとまりで比べる（最長共通部分列）。
+   * 自治体名・「市」「町」・数字の書き方・読点の違いは同じとみなす。
+   * @param {string} base
+   * @param {string} other
+   * @param {string[]} [names] - 自治体名（両方の例規の分）
+   * @returns {{ text: string, type: 'same'|'added'|'removed' }[]} other の文の並びに、base にしか無い部分（removed）を挟んだもの。
+   *   配列の ratio に一致率（0〜1。同じ部分の字数 ÷ 長いほうの字数。長すぎて比べなかったときは null）、
+   *   dissimilar に書きぶりが大きく違うか（同じ字が DIFF_MIN_COMMON 未満。画面では違う字の代わりに共通する部分に印を付ける）を持つ
+   */
+  compare.diffAgainstBase = function(base, other, names) {
+    const aLines = String(base || '').split('\n');
+    const bLines = String(other || '').split('\n');
+    const aTok = aLines.map(l => tokenize(l, names));
+    const bTok = bLines.map(l => tokenize(l, names));
+    const aChars = aTok.reduce((n, t) => n + charCount(t), 0);
+    const bChars = bTok.reduce((n, t) => n + charCount(t), 0);
+    if (bChars === 0) {
+      const empty = [];
+      empty.ratio = aChars === 0 ? 1 : 0;
+      return empty;
+    }
+    if (aChars === 0) {
+      const all = [{ text: String(other || ''), type: 'added' }];
+      all.ratio = 0;
+      return all;
+    }
+
+    const ops = aLines.length === 1 && bLines.length === 1 ? [{ op: 'pair', i: 0, j: 0 }] : alignLines(aLines, bLines);
+    // この例規の行ごとの差分。基準にしか無い行は、次の行の頭（無ければ前の行の終わり）に「基準にしか無い部分」として付ける
+    const units = [];
+    let pendingRemoved = '';
+    let common = 0;
+    for (const o of ops) {
+      if (o.op === 'del') {
+        pendingRemoved += aLines[o.i] + '\n';
+        continue;
+      }
+      let segs;
+      if (o.op === 'pair') {
+        const d = diffTokens(aTok[o.i], bTok[o.j]);
+        if (!d) {
+          const unknown = [{ text: String(other || ''), type: 'same' }];
+          unknown.ratio = null;
+          return unknown;
+        }
+        segs = d.segs;
+        common += d.common;
+      } else {
+        segs = bLines[o.j] ? [{ text: bLines[o.j], type: 'added' }] : [];
+      }
+      if (pendingRemoved) {
+        segs = [{ text: pendingRemoved, type: 'removed' }].concat(segs);
+        pendingRemoved = '';
+      }
+      units.push(segs);
+    }
+    if (pendingRemoved) {
+      const tail = '\n' + pendingRemoved.replace(/\n$/, '');
+      if (units.length) units[units.length - 1].push({ text: tail, type: 'removed' });
+      else units.push([{ text: tail, type: 'removed' }]);
+    }
+
+    const out = [];
+    const push = (seg) => {
+      const last = out[out.length - 1];
+      if (last && last.type === seg.type) last.text += seg.text;
+      else out.push({ text: seg.text, type: seg.type });
+    };
+    units.forEach((segs, k) => {
+      if (k > 0) push({ text: '\n', type: 'same' });
+      segs.forEach(push);
+    });
+    const ratio = common / Math.max(aChars, bChars);
+    out.ratio = ratio;
+    // 同じ字が少ない（書きぶりが大きく違う）ときは、違う字に色を付けてもほぼ全体に付くだけで読めない。
+    // 画面では、違う字の代わりに共通する部分（COMMON_MIN_CHARS 字以上の同じ部分）に印を付ける
+    if (ratio < compare.DIFF_MIN_COMMON) out.dissimilar = true;
+    return out;
+  };
+
+  /** 基準と同じ字がこの割合より少ない条は、違う字の代わりに共通する部分に印を付ける */
+  compare.DIFF_MIN_COMMON = 0.4;
+
+  /** 書きぶりが大きく違う条で「共通する部分」とみなす同じ部分の最短の字数（「の」「を」等の偶然の一致を除く） */
+  compare.COMMON_MIN_CHARS = 4;
+
+  /**
+   * 違う部分の間に偶然同じ短い部分（「の」「を」）が挟まって細切れになるのを防ぐ。
+   * 違う部分に挟まれた2字以下の同じ部分は違う部分に含め、違う部分の並びごとに「基準にしか無い部分 → この例規にしか無い部分」にまとめる。
    */
   function tidyDiff(segs) {
     const isChange = s => s && s.type !== 'same';

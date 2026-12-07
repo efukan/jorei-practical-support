@@ -290,13 +290,36 @@ async function main() {
       [['第１', '第１条'], ['第２', '第２条'], ['－', '第３条'], ['第３', '－']], '「委員の任期」と「委員の任命」は別の行（合わない条は、その例規の前の条の行の次）');
   });
 
-  await runTest('違う字: 書きぶりがまったく違う条は色を付けない（dissimilar）', () => {
+  await runTest('違う字: 書きぶりが大きく違う条（dissimilar）も、共通する部分を同じ部分として返す', () => {
     const C = coreWindow().egovExt.compare;
     const segs = C.diffAgainstBase('この条例の施行に関し必要な事項は、市長が別に定める。',
-      '協議会は、委員十人以内をもって組織し、会長は互選による。', []);
-    assert.strictEqual(segs.dissimilar, true);
-    assert.strictEqual(segs.length, 1);
-    assert.strictEqual(segs[0].type, 'same');
+      '協議会の運営に関し必要な事項は、会長が協議会に諮って定めるものとする。', []);
+    assert.strictEqual(segs.dissimilar, undefined, '4割以上同じなら書きぶりが違うとはしない');
+    const far = C.diffAgainstBase('この条例の施行に関し必要な事項は、市長が別に定める。',
+      '罰則については、別表に掲げるとおりとし、必要な事項は会長が協議会に諮る。', []);
+    assert.strictEqual(far.dissimilar, true);
+    assert.ok(far.some(s => s.type === 'same' && s.text.includes('必要な事項は')), JSON.stringify(far));
+    assert.strictEqual(far.filter(s => s.type !== 'removed').map(s => s.text).join(''), '罰則については、別表に掲げるとおりとし、必要な事項は会長が協議会に諮る。', 'この例規の文はそのまま');
+  });
+
+  await runTest('違う字: 1字ずつではなく語のまとまりで比べ、項・号（行）を対応させてから比べる', () => {
+    const C = coreWindow().egovExt.compare;
+    eq(C._tokenize('五島市は、法第４条第１項に基づき、空家等対策の推進に関する', ['五島市']),
+      ['五島市', 'は', '、', '法', '第', '４', '条', '第', '１', '項', 'に', '基', 'づき', '、', '空家等対策', 'の', '推進', 'に', '関', 'する']);
+    // 「の」「を」が偶然そろって細切れにならない
+    const segs = C.diffAgainstBase('所有者は、適切に管理しなければならない。', '管理者は、適正に維持管理するよう努めなければならない。', []);
+    assert.ok(segs.filter(s => s.type === 'added').every(s => s.text.length >= 2), JSON.stringify(segs));
+    // 2つめの項が増えても、3つめの項は基準の2つめの項と組になる（後ろが全部ずれない）
+    const lines = C.diffAgainstBase('第１項の本文である。\n２　市長は、計画を定める。',
+      '第１項の本文である。\n２　町長は、毎年度、調査を行う。\n３　町長は、計画を定める。', []);
+    eq(lines.map(s => [s.type, s.text]), [
+      ['same', '第１項の本文である。\n'],
+      ['added', '２　町長は、毎年度、調査を行う。'],
+      ['same', '\n'],
+      ['removed', '２'],
+      ['added', '３'],
+      ['same', '　町長は、計画を定める。']
+    ]);
   });
 
   await runTest('CSV: 先頭に BOM、見出しと各例規の条文、改行と引用符をくくる', () => {
@@ -348,7 +371,7 @@ async function main() {
 
     // 普通の大きさの表は、開いたときに条文を全部開いておき、違う字の印も出す
     assert.ok(Array.from(doc.querySelectorAll('tbody .cmp-row')).every(tr => tr.classList.contains('is-open')), '最初から全部開く');
-    assert.strictEqual(doc.getElementById('cmp-expand').textContent, 'すべて閉じる');
+    assert.strictEqual(doc.getElementById('cmp-expand').textContent, 'すべて畳む');
     assert.ok(!doc.getElementById('cmp-status').textContent.includes('大きい表'));
     const opened = Array.from(doc.querySelectorAll('tbody .cmp-row')).find(tr => tr.textContent.includes('（目的）'));
     assert.ok(opened.classList.contains('is-open'));
@@ -356,11 +379,12 @@ async function main() {
     assert.strictEqual(opened.querySelectorAll('td')[1].querySelectorAll('ins, del').length, 0, '市と町の違いだけなら印を付けない');
 
     // 一部の例規にしかない条だけ
-    doc.getElementById('cmp-partial').checked = true;
-    doc.getElementById('cmp-partial').dispatchEvent(new w.Event('change'));
+    const rowsSel = doc.getElementById('cmp-rows');
+    rowsSel.value = 'partial';
+    rowsSel.dispatchEvent(new w.Event('change'));
     assert.ok(Array.from(doc.querySelectorAll('tbody .cmp-row')).every(tr => tr.classList.contains('is-partial')));
-    doc.getElementById('cmp-partial').checked = false;
-    doc.getElementById('cmp-partial').dispatchEvent(new w.Event('change'));
+    rowsSel.value = 'all';
+    rowsSel.dispatchEvent(new w.Event('change'));
 
     // 基準を替える
     const select = doc.getElementById('cmp-base');
@@ -442,10 +466,11 @@ async function main() {
     const doc = w.document;
     assert.strictEqual(doc.querySelectorAll('tbody .cmp-row').length, 90);
     assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 0, '大きい表は閉じておく');
-    assert.ok(doc.getElementById('cmp-status').textContent.includes('大きい表なので、条文は閉じています'));
-    assert.strictEqual(doc.getElementById('cmp-expand').textContent, 'すべて開く');
+    assert.ok(doc.getElementById('cmp-status').textContent.includes('大きい表なので、条文は畳んであります'));
+    assert.strictEqual(doc.getElementById('cmp-expand').textContent, 'すべて展開');
+    assert.ok(doc.getElementById('cmp-expand').getAttribute('data-egov-hint').includes('展開します'));
     doc.getElementById('cmp-expand').click();
-    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 90, '「すべて開く」で開ける');
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 90, '「すべて展開」で開ける');
     assert.ok(!doc.getElementById('cmp-status').textContent.includes('大きい表'), '開いたら断り書きを消す');
   });
 
@@ -473,13 +498,28 @@ async function main() {
     assert.strictEqual(badgeOf('（目的）').textContent, '基準と同じ', '自治体名・市町の違いだけなら同じ');
     assert.ok(/^一致 \d+%$/.test(badgeOf('（委員）').textContent), badgeOf('（委員）').textContent);
     assert.ok(badgeOf('（委任）').textContent.includes('書きぶりが違う'), '書きぶりが違う条は札で控えめに知らせる');
-    assert.ok(badgeOf('（委任）').getAttribute('data-egov-hint').includes('色を付けていません'), '理由は札の説明に');
+    assert.ok(badgeOf('（委任）').getAttribute('data-egov-hint').includes('共通する部分に下線'), '理由は札の説明に');
     assert.strictEqual(doc.querySelector('.cmp-dissimilar'), null, '以前のオレンジの文は出さない');
+    // 札は条文の上の帯に置く。帯は基準の列にも置き（空）、どの列も条文の始まりの高さをそろえる
+    const rowOf = (cap) => Array.from(doc.querySelectorAll('tbody .cmp-row')).find(tr => tr.textContent.includes(cap));
+    const cellsOf = (cap) => Array.from(rowOf(cap).querySelectorAll('td'));
+    eq(cellsOf('（委員）').map(td => td.firstElementChild.className), ['cmp-cell-strip', 'cmp-cell-strip'], '基準の列にも同じ帯');
+    assert.strictEqual(cellsOf('（委員）')[0].querySelector('.cmp-cell-strip').children.length, 0, '基準の列の帯は空');
+    assert.ok(cellsOf('（委員）')[1].querySelector('.cmp-cell-strip .cmp-match'));
+    // 一致率をオフにすると帯が消え、条文がセルのいちばん上から始まる
+    const matchBox = doc.getElementById('cmp-match');
+    matchBox.checked = false;
+    matchBox.dispatchEvent(new w.Event('change'));
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-match').length, 0, '一致率をオフにすると札を出さない');
+    eq(cellsOf('（委員）').map(td => td.firstElementChild.className), ['cmp-art', 'cmp-art'], '帯も出さない');
+    assert.ok(doc.getElementById('cmp-status').textContent.includes('違いのある行は 2行'), 'オフでも違いのある行は数える');
+    matchBox.checked = true;
+    matchBox.dispatchEvent(new w.Event('change'));
     assert.strictEqual(doc.querySelectorAll('tbody td.is-base .cmp-match').length, 0, '基準の列には札を出さない');
     assert.ok(doc.getElementById('cmp-status').textContent.includes('違いのある行は 2行'), doc.getElementById('cmp-status').textContent);
     // 違いのある行だけ
-    const only = doc.getElementById('cmp-onlydiff');
-    only.checked = true;
+    const only = doc.getElementById('cmp-rows');
+    only.value = 'diff';
     only.dispatchEvent(new w.Event('change'));
     eq(Array.from(doc.querySelectorAll('tbody .cmp-cap-text')).map(e => e.textContent), ['（委員）', '（委任）']);
     // 閉じた行にも札を出す
@@ -591,6 +631,93 @@ async function main() {
     const after = Array.from(doc.querySelectorAll('.cmp-add-item')).find(li => li.textContent.includes('八幡浜市')).querySelector('.cmp-add-btn');
     assert.strictEqual(after.textContent, '表にあります');
     assert.ok(doc.getElementById('cmp-add-status').textContent.includes('足しました'));
+  });
+
+  await runTest('比較表の画面: ヘッダーは1行に収める（行の絞り込みは1つの選択欄、保存・印刷はメニュー、説明は札）', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b,c1-zz', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const SAMPLE = [
+      { id: 'c1-a', title: '五島市空家条例', city: '五島市', prefecture: '長崎県', content: d1Body('五島市', GOTO) },
+      { id: 'c1-b', title: '小値賀町空家条例', city: '小値賀町', prefecture: '長崎県', content: grBody(OJIKA) }
+    ];
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.fetch = async () => ({ ok: true, status: 200, json: async () => ({ response: { docs: SAMPLE } }) });
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
+    const doc = w.document;
+    assert.strictEqual(doc.querySelector('.cmp-sub'), null, '説明文の行は置かない');
+    assert.ok(doc.getElementById('cmp-title').getAttribute('data-egov-hint').includes('本則の条だけ'), '説明は題名の札に');
+    assert.ok(doc.getElementById('cmp-legend-note').getAttribute('data-egov-hint').includes('数字の書き方'));
+    assert.strictEqual(doc.querySelectorAll('#cmp-toolbar input[type="checkbox"]').length, 0, 'ヘッダーにチェック欄は置かない');
+    eq(Array.from(doc.querySelectorAll('#cmp-view select, #cmp-view input[type="checkbox"]')).map(i => i.id), ['cmp-diff-mode', 'cmp-match'], '表示の切り替えは凡例の行に');
+    assert.ok(doc.getElementById('cmp-match').closest('.cmp-pill'), '一致率は条文ページの切り替えボタンと同じ形（中身はチェック欄）');
+    eq(Array.from(doc.querySelectorAll('#cmp-rows option')).map(o => o.value), ['all', 'diff', 'partial']);
+    assert.ok(doc.getElementById('cmp-status').textContent.includes('見つからなかった例規: c1-zz'), '見つからなかった例規は件数の行に');
+    // 保存・印刷のメニュー: 項目を押すと閉じる
+    const menu = doc.getElementById('cmp-menu');
+    menu.open = true;
+    w.URL.createObjectURL = () => 'blob:x';
+    w.URL.revokeObjectURL = () => {};
+    w.HTMLAnchorElement.prototype.click = function() {};
+    doc.getElementById('cmp-csv').click();
+    assert.strictEqual(menu.open, false, '選んだら閉じる');
+    menu.open = true;
+    doc.body.click();
+    assert.strictEqual(menu.open, false, '外を押したら閉じる');
+  });
+
+  await runTest('比較表の画面: 基準との違いは「表示」（基準だけの字は ▾ の印）・「基準の字も並べる」・「出さない」、書きぶりが違う条は共通する部分に下線', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const SAMPLE = [
+      { id: 'c1-a', title: '甲市条例', city: '甲市', prefecture: '某県', content: grBody([
+        ['（委員）', '第１条', '委員は、学識経験を有する者のうちから市長が委嘱する。'],
+        ['（委任）', '第２条', 'この条例の施行に関し必要な事項は、市長が別に定める。']]) },
+      { id: 'c1-b', title: '乙町条例', city: '乙町', prefecture: '某県', content: grBody([
+        ['（委員）', '第１条', '委員は、町長が委嘱する。'],
+        ['（委任）', '第２条', '罰則については、別表に掲げるとおりとし、必要な事項は会長が協議会に諮る。']]) }
+    ];
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.fetch = async () => ({ ok: true, status: 200, json: async () => ({ response: { docs: SAMPLE } }) });
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
+    const doc = w.document;
+    const cell = (cap) => Array.from(doc.querySelectorAll('tbody .cmp-row')).find(tr => tr.textContent.includes(cap)).querySelectorAll('td')[1];
+    const mode = doc.getElementById('cmp-diff-mode');
+    const setMode = (v) => { mode.value = v; mode.dispatchEvent(new w.Event('change')); };
+
+    // 表示: 基準だけの字は条文に入れず、▾ の印に（乗せると基準の字が出る）
+    const marks = cell('（委員）').querySelectorAll('.cmp-del-mark');
+    assert.ok(marks.length >= 1);
+    assert.ok(marks[0].getAttribute('data-egov-hint').includes('学識経験を有する者のうちから'), marks[0].getAttribute('data-egov-hint'));
+    assert.strictEqual(cell('（委員）').querySelector('del'), null);
+    assert.ok(cell('（委員）').querySelector('.cmp-art').textContent.replace(/▾/g, '').includes('委員は、町長が委嘱する。'), 'この例規の条文はそのまま読める');
+    assert.ok(doc.getElementById('cmp-legend').textContent.includes('▾基準だけの字'));
+    assert.ok(doc.querySelector('#cmp-legend .cmp-legend-mark').getAttribute('data-egov-hint').includes('マウスを乗せると'));
+    // 書きぶりが違う条: 違う字の色の代わりに、共通する部分に下線
+    const far = cell('（委任）');
+    assert.strictEqual(far.querySelector('ins'), null, '書きぶりが違う条は緑にしない');
+    assert.ok(Array.from(far.querySelectorAll('.cmp-common')).some(e => e.textContent.includes('必要な事項は')), far.innerHTML);
+    // 基準の字も並べる
+    setMode('inline');
+    assert.ok(cell('（委員）').querySelector('del'));
+    assert.strictEqual(cell('（委員）').querySelector('.cmp-del-mark'), null);
+    assert.ok(doc.getElementById('cmp-legend').textContent.includes('基準だけの字'));
+    // 出さない
+    setMode('off');
+    assert.strictEqual(doc.querySelectorAll('tbody ins, tbody del, tbody .cmp-del-mark, tbody .cmp-common').length, 0);
+    assert.strictEqual(doc.getElementById('cmp-legend').hidden, true);
+    // 印刷では印に乗せられないので、基準の字も並べて刷り、刷り終えたら戻す
+    setMode('mark');
+    let printed = null;
+    w.print = () => { printed = { del: doc.querySelectorAll('tbody del').length, marks: doc.querySelectorAll('tbody .cmp-del-mark').length }; };
+    doc.getElementById('cmp-print-landscape').click();
+    assert.ok(printed.del > 0 && printed.marks === 0, JSON.stringify(printed));
+    await wait(10);
+    assert.ok(doc.querySelectorAll('tbody .cmp-del-mark').length > 0, '刷り終えたら印に戻す');
+    assert.strictEqual(mode.value, 'mark');
   });
 
   await runTest('背景処理: 比較表を押したタブと同じウィンドウの右隣に開き、送り元に返事をする', () => {

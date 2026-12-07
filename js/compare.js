@@ -29,9 +29,13 @@
     diffCache: new Map(), // 'row:col' → 差分（並べ直すまで使い回す。行を開け閉めするたびに計算し直さない）
     allOpen: false,
     largeTable: false, // 大きい表なので閉じた状態で開いた
-    showDiff: true,
+    // 基準との違いの見せ方。mark: この例規だけの字を緑、基準だけの字は ▾ の印（乗せると出る）、
+    // inline: 基準だけの字も赤の取り消し線で条文の中に並べる、off: 出さない
+    diffMode: 'mark',
+    showMatch: true,  // 一致率の札（オフでも計算はする。「違いのある行」の判定に使う）
     onlyPartial: false,
-    onlyDiff: false   // 違いのある行だけ
+    onlyDiff: false,  // 違いのある行だけ
+    missingNote: ''   // 見つからなかった例規（状態の欄に添える）
   };
 
   const $ = (id) => document.getElementById(id);
@@ -210,7 +214,7 @@
     if (segs.dissimilar) {
       badge.textContent = `一致 ${pct}%・書きぶりが違う`;
       badge.classList.add('is-dissimilar');
-      ext.setHint(badge, '基準の例規と同じ字の割合です。\n書きぶりが大きく違う（同じ字が4割未満）ため、違う字に色を付けていません');
+      ext.setHint(badge, '基準の例規と同じ字の割合です。\n書きぶりが大きく違う（同じ字が4割未満）ので、違う字の代わりに、基準と共通する部分に下線を引いています');
       return badge;
     }
     badge.textContent = `一致 ${pct}%`;
@@ -218,6 +222,73 @@
     return badge;
   }
 
+  /** 基準にしか無い部分の印（▾）。乗せると基準の字を出す */
+  function removedMark(text) {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    const shown = flat.length > 120 ? `${flat.slice(0, 120)}…` : flat;
+    const mark = el('span', 'cmp-del-mark', '▾');
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', `基準の例規ではここに「${shown}」`);
+    ext.setHint(mark, `基準の例規ではここに\n「${shown}」`);
+    return mark;
+  }
+
+  /**
+   * 基準との違いを条文に付ける。
+   * - 書きぶりが大きく違う条（dissimilar）は、違う字の代わりに、基準と共通する部分（COMMON_MIN_CHARS 字以上）に下線を引く
+   *   （以前は色を何も付けず、機能が止まったように見えた。2026-12-07、利用者の指摘）
+   * - それ以外は、この例規だけの字を緑（ins）に、基準だけの字は印（mark）か赤の取り消し線（inline）にする
+   */
+  function appendDiff(box, segs) {
+    if (segs.dissimilar) {
+      segs.forEach(seg => {
+        if (seg.type === 'removed') return;
+        if (seg.type === 'same' && seg.text.replace(/[\s　、。，．]/g, '').length >= C.COMMON_MIN_CHARS) {
+          box.appendChild(el('span', 'cmp-common', seg.text));
+        } else {
+          box.appendChild(document.createTextNode(seg.text));
+        }
+      });
+      return;
+    }
+    segs.forEach(seg => {
+      if (seg.type === 'same') box.appendChild(document.createTextNode(seg.text));
+      else if (seg.type === 'added') box.appendChild(el('ins', null, seg.text));
+      else if (state.diffMode === 'inline') box.appendChild(el('del', null, seg.text));
+      else box.appendChild(removedMark(seg.text));
+    });
+  }
+
+  /** 凡例（見せ方ごとに、何に何が付くかを出す） */
+  function renderLegend() {
+    const legend = $('cmp-legend');
+    legend.textContent = '';
+    legend.hidden = state.diffMode === 'off';
+    if (legend.hidden) return;
+    const item = (...nodes) => {
+      const span = el('span', 'cmp-legend-item');
+      nodes.forEach(n => span.appendChild(typeof n === 'string' ? document.createTextNode(n) : n));
+      legend.appendChild(span);
+    };
+    const legendHint = (node, text) => { ext.setHint(node, text); return node; };
+    item(legendHint(el('ins', null, 'この例規だけの字'), 'この例規だけの字\n基準の例規に無い字を緑にします'));
+    if (state.diffMode === 'inline') {
+      item(legendHint(el('del', null, '基準だけの字'), '基準だけの字\nこの例規に無い基準の例規の字を、赤の取り消し線で条文の中に並べます'));
+    } else {
+      const markItem = el('span', 'cmp-legend-mark');
+      markItem.appendChild(el('span', 'cmp-del-mark', '▾'));
+      markItem.appendChild(document.createTextNode('基準だけの字'));
+      item(legendHint(markItem, '基準だけの字\nこの例規に無い基準の例規の字がある所に ▾ の印を付けます。印にマウスを乗せると基準の字が出ます'));
+    }
+    item(legendHint(el('span', 'cmp-common', '共通する部分'), '共通する部分\n書きぶりが大きく違う（同じ字が4割未満の）条では、違う字の代わりに、基準と共通する部分に下線を引きます'));
+    const note = el('span', 'cmp-legend-note', '数えない違い');
+    note.id = 'cmp-legend-note';
+    note.tabIndex = 0;
+    ext.setHint(note, '数えない違い\n自治体名・「市」「町」の違い、数字の書き方（「十二」と「１２」）の違い、読点「，」「、」の違いは、違いとして数えません');
+    legend.appendChild(note);
+  }
+
+  /** セルの条文（一致率の札・この例規の見出しは、buildRow が行ごとの帯に置く） */
   function renderCellBody(td, arts, baseArts, colIdx, rowIdx) {
     const withLabels = cellWithLabels(arts, baseArts, colIdx);
     const box = el('div', 'cmp-art');
@@ -227,17 +298,8 @@
     }
     const text = cellText(arts, withLabels);
     const segs = cellDiff(rowIdx, colIdx);
-    const badge = matchBadge(segs);
-    if (badge) {
-      const line = el('div', 'cmp-match-line');
-      line.appendChild(badge);
-      td.appendChild(line);
-    }
-    if (state.showDiff && segs) {
-      segs.forEach(seg => {
-        if (seg.type === 'same') box.appendChild(document.createTextNode(seg.text));
-        else box.appendChild(el(seg.type === 'added' ? 'ins' : 'del', null, seg.text));
-      });
+    if (state.diffMode !== 'off' && segs) {
+      appendDiff(box, segs);
     } else {
       box.appendChild(document.createTextNode(text));
     }
@@ -251,14 +313,16 @@
     state.columns.forEach((doc, i) => {
       const th = el('th', i === 0 ? 'cmp-doc is-base' : 'cmp-doc');
       th.scope = 'col';
-      if (doc.place) th.appendChild(el('div', 'cmp-doc-place', doc.place));
+      // 例規の名前の欄は2行（1行目に自治体名・番号・基準のボタン、2行目に題名）。表と一緒に常に見えているので低くする
+      const meta = el('div', 'cmp-doc-meta');
+      if (doc.place) meta.appendChild(el('span', 'cmp-doc-place', doc.place));
+      if (doc.number) meta.appendChild(el('span', 'cmp-doc-number', doc.number));
+      th.appendChild(meta);
       const a = el('a', 'cmp-doc-title', doc.title);
       a.href = `${ORIGIN}/reiki/${encodeURIComponent(doc.id)}`;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
-      th.appendChild(a);
-      if (doc.number) th.appendChild(el('div', 'cmp-doc-number', doc.number));
-      const tools = el('div', 'cmp-doc-tools');
+      const tools = el('span', 'cmp-doc-tools');
       if (i === 0) {
         tools.appendChild(el('span', 'cmp-base-badge', '基準'));
       } else {
@@ -270,11 +334,13 @@
       if (state.docs.length > 2) {
         const x = el('button', 'cmp-mini cmp-remove', '外す');
         x.type = 'button';
-        x.title = 'この例規を比較表から外す';
+        x.setAttribute('aria-label', `${doc.title}を比較表から外す`);
+        ext.setHint(x, 'この例規を比較表から外します');
         x.addEventListener('click', () => removeDoc(doc.id));
         tools.appendChild(x);
       }
-      th.appendChild(tools);
+      meta.appendChild(tools);
+      th.appendChild(a);
       tr.appendChild(th);
     });
     thead.appendChild(tr);
@@ -312,6 +378,15 @@
     th.appendChild(el('span', 'cmp-count', `${filled}/${row.cells.length}`));
     tr.appendChild(th);
 
+    // この例規の条の見出し（行の見出しと違うときだけ）と、一致率の札
+    const owns = row.cells.map(arts => (arts && arts[0].caption && row.caption && C.normalizeCaption(arts[0].caption) !== row.captionKey
+      ? displayCaption(arts[0].caption) : ''));
+    const badges = row.cells.map((arts, colIdx) => (arts && state.showMatch ? matchBadge(cellDiff(rowIdx, colIdx)) : null));
+    // 展開した行に札か見出しが1つでもあれば、その行の条文のあるセルすべての上に同じ高さの帯を置く
+    // （帯のあるセルだけ条文が下がると、横の列と条文の始まりがそろわない。札を条文の1行目に回り込ませると
+    //  1行目だけ短くなって読みにくい。2026-12-07、利用者の指摘）
+    const withStrip = isOpen && (owns.some(Boolean) || badges.some(Boolean));
+
     row.cells.forEach((arts, colIdx) => {
       const td = el('td', colIdx === 0 ? 'cmp-cell is-base' : 'cmp-cell');
       if (!arts) {
@@ -320,13 +395,15 @@
         td.title = 'この例規には、この見出しの条がありません';
       } else if (!isOpen) {
         const labels = arts.map(a => a.label).join('・');
-        const own = arts[0].caption && row.caption && C.normalizeCaption(arts[0].caption) !== row.captionKey ? ` ${displayCaption(arts[0].caption)}` : '';
-        td.appendChild(el('span', 'cmp-label', labels + own));
-        const badge = matchBadge(cellDiff(rowIdx, colIdx));
-        if (badge) td.appendChild(badge);
+        td.appendChild(el('span', 'cmp-label', labels + (owns[colIdx] ? ` ${owns[colIdx]}` : '')));
+        if (badges[colIdx]) td.appendChild(badges[colIdx]);
       } else {
-        const own = arts[0].caption && row.caption && C.normalizeCaption(arts[0].caption) !== row.captionKey ? displayCaption(arts[0].caption) : '';
-        if (own) td.appendChild(el('div', 'cmp-own-caption', own));
+        if (withStrip) {
+          const strip = el('div', 'cmp-cell-strip');
+          if (owns[colIdx]) strip.appendChild(el('span', 'cmp-own-caption', owns[colIdx]));
+          if (badges[colIdx]) strip.appendChild(badges[colIdx]);
+          td.appendChild(strip);
+        }
         renderCellBody(td, arts, row.cells[0], colIdx, rowIdx);
       }
       tr.appendChild(td);
@@ -369,7 +446,10 @@
     scroll.appendChild(table);
     scroll.scrollLeft = keepLeft;
 
-    $('cmp-expand').textContent = state.allOpen ? 'すべて閉じる' : 'すべて開く';
+    $('cmp-expand').textContent = state.allOpen ? 'すべて畳む' : 'すべて展開';
+    ext.setHint($('cmp-expand'), state.allOpen
+      ? 'すべての行の条文を畳んで、条番号だけにします\n1行ずつは、行の見出しを押すと展開・畳むができます'
+      : 'すべての行の条文を展開します\n1行ずつは、行の見出しを押すと展開・畳むができます');
     const select = $('cmp-base');
     select.textContent = '';
     state.docs.forEach(d => {
@@ -379,9 +459,9 @@
       select.appendChild(opt);
     });
     document.title = `条文比較表（${state.docs.length}件） - 条例Webアーカイブひもとき`;
-    $('cmp-status').textContent = `${state.docs.length}件の例規を ${state.rows.length}行にそろえました（違いのある行は ${differing}行）。` +
+    $('cmp-status').textContent = `${state.docs.length}件・${state.rows.length}行（違いのある行は ${differing}行）。` + state.missingNote +
       (state.largeTable && !state.allOpen && state.open.size === 0
-        ? '大きい表なので、条文は閉じています（行の見出しか「すべて開く」で開けます）。' : '');
+        ? '大きい表なので、条文は畳んであります（行の見出しか「すべて展開」で広げられます）。' : '');
   }
 
   function setBase(id) {
@@ -583,10 +663,14 @@
       (base ? `　基準: ${base.place ? `${base.place} ` : ''}${base.title}` : '') +
       '　出典: 条例Webアーカイブデータベース（同志社大学）';
 
-    const before = { allOpen: state.allOpen, open: state.open };
+    const before = { allOpen: state.allOpen, open: state.open, diffMode: state.diffMode };
     const reopen = !state.allOpen;
-    if (reopen) {
-      state.allOpen = true;
+    // 紙では印（▾）に乗せられないので、基準だけの字も条文の中に並べて刷る
+    const inlineForPrint = state.diffMode === 'mark';
+    if (reopen) state.allOpen = true;
+    if (inlineForPrint) state.diffMode = 'inline';
+    if (reopen || inlineForPrint) {
+      renderLegend();
       render();
     }
     if (ext.hideHint) ext.hideHint();
@@ -598,9 +682,11 @@
       window.removeEventListener('afterprint', restore);
       pageStyle.textContent = '';
       delete document.documentElement.dataset.print;
-      if (reopen) {
+      if (reopen || inlineForPrint) {
         state.allOpen = before.allOpen;
         state.open = before.open;
+        state.diffMode = before.diffMode;
+        renderLegend();
         render();
       }
     };
@@ -608,6 +694,30 @@
     window.print();
     // Chrome の window.print() は印刷の画面を閉じるまで戻らない。afterprint が来ない環境でも元に戻す
     setTimeout(restore, 0);
+  }
+
+  /** 「保存・印刷」の小さなメニュー（details）。項目を選んだとき・外を押したとき・Esc で閉じる */
+  function setupMenu() {
+    const menu = $('cmp-menu');
+    if (!menu) return;
+    const close = () => { menu.open = false; };
+    menu.querySelectorAll('.cmp-menu-list button').forEach(b => b.addEventListener('click', close));
+    document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target)) close(); });
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && menu.open) {
+        close();
+        menu.querySelector('summary').focus();
+      }
+    });
+  }
+
+  /** ヘッダーから外した説明を、ボタンの説明（札）に回す */
+  function setupHeaderHints() {
+    ext.setHint($('cmp-title'), '条文比較表\n選んだ例規の条を、条の見出しでそろえて並べます。行の見出しを押すと、その行の条文を展開したり畳んだりできます。\n並べるのは本則の条だけです（附則・別表は含みません）。条文は条例Webアーカイブデータベースの収録時点のものです');
+    ext.setHint($('cmp-base'), '基準にする例規\n行の並びはこの例規の条の順になり、違う字・一致率はこの例規と比べます');
+    ext.setHint($('cmp-rows'), '表に出す行\n「違いのある行だけ」は基準と同じ行を隠します（どれかの例規に条が無い行も残ります）。「一部にしかない条」は、どれかの例規に条が無い行だけを出します');
+    ext.setHint($('cmp-diff-mode'), '基準との違い\n「表示」：この例規だけの字を緑に、基準だけの字を ▾ の印にします（印にマウスを乗せると基準の字が出ます）\n「基準の字も並べる」：基準だけの字を、赤の取り消し線で条文の中に並べます\n書きぶりが大きく違う条は、違う字の代わりに、基準と共通する部分に下線を引きます');
+    ext.setHint($('cmp-match').closest('label'), '一致率の札を出します\n基準の例規と同じ字の割合を、各条の上に「一致 92%」「基準と同じ」のように出します。オフにすると、条文がセルのいちばん上から始まります');
   }
 
   function downloadCsv() {
@@ -673,15 +783,23 @@
     applyDefaultOpen();
 
     $('cmp-toolbar').hidden = false;
-    $('cmp-legend').hidden = false;
-    $('cmp-note').hidden = false;
+    $('cmp-view').hidden = false;
     if (missing.length) {
+      state.missingNote = `見つからなかった例規: ${missing.join('、')}。`;
       $('cmp-note').textContent += ` 見つからなかった例規: ${missing.join('、')}`;
     }
     $('cmp-base').addEventListener('change', (e) => setBase(e.target.value));
-    $('cmp-diff').addEventListener('change', (e) => { state.showDiff = e.target.checked; $('cmp-legend').hidden = !state.showDiff; render(); });
-    $('cmp-partial').addEventListener('change', (e) => { state.onlyPartial = e.target.checked; render(); });
-    $('cmp-onlydiff').addEventListener('change', (e) => { state.onlyDiff = e.target.checked; render(); });
+    renderLegend();
+    $('cmp-diff-mode').addEventListener('change', (e) => { state.diffMode = e.target.value; renderLegend(); render(); });
+    $('cmp-match').addEventListener('change', (e) => { state.showMatch = e.target.checked; render(); });
+    // 行の絞り込み（「一部にしかない条」は、どれかの例規に条が無い行。違いのある行の一部）
+    $('cmp-rows').addEventListener('change', (e) => {
+      state.onlyDiff = e.target.value === 'diff';
+      state.onlyPartial = e.target.value === 'partial';
+      render();
+    });
+    setupMenu();
+    setupHeaderHints();
     $('cmp-expand').addEventListener('click', () => {
       state.allOpen = !state.allOpen;
       state.open = new Set();
@@ -695,7 +813,7 @@
     ext.setHint($('cmp-add-open'), '題名・自治体名で例規を探して、表の右端に足します\n最初は基準の例規の題名から自治体名を外した語が入っています（同じ題名の他の自治体の例規が見つかります）');
     $('cmp-print-portrait').addEventListener('click', () => printTable('portrait'));
     $('cmp-print-landscape').addEventListener('click', () => printTable('landscape'));
-    const printHint = '\n閉じている行も条文を開いて刷ります（「違いのある行だけ」等の絞り込みはそのまま）。PDF にするときは、印刷の画面で送信先を「PDF に保存」にしてください';
+    const printHint = '\n畳んである行も展開して刷ります（「違いのある行だけ」等の絞り込みはそのまま）。PDF にするときは、印刷の画面で送信先を「PDF に保存」にしてください';
     ext.setHint($('cmp-print-portrait'), `A4 縦で印刷します。列が2〜3件の表に向いています${printHint}`);
     ext.setHint($('cmp-print-landscape'), `A4 横で印刷します。列が多い表に向いています${printHint}`);
     render();
