@@ -2483,8 +2483,87 @@ body .egov-ext-related-reiki:focus-visible {
 @media print {
   #egov-ext-compare-bar,
   .egov-ext-compare-entry,
-  .egov-ext-compare-check {
+  .egov-ext-compare-check,
+  .egov-ext-title-tools {
     display: none !important;
+  }
+}
+
+/* ----- 26の2. 題名の下の道具の行（favorites.js・compare_entry.js） -----
+   「☆ お気に入り」と「＋ 比較に加える」「他の自治体の…を探す」を1行に並べる */
+.egov-ext-title-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 0 6px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+}
+
+.egov-ext-title-tools > .egov-ext-compare-entry {
+  margin: 0;
+}
+
+/* お気に入りのボタン。形は「＋ 比較に加える」と同じつまみ形、色は星の黄色 */
+.egov-ext-fav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 12px 3px 10px;
+  border: 1px solid #c9cdd2;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #5f6368;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.egov-ext-fav-btn svg {
+  flex-shrink: 0;
+  fill: none;
+  transition: fill 0.15s;
+}
+
+.egov-ext-fav-btn:hover,
+.egov-ext-fav-btn:focus-visible {
+  border-color: #d39e00;
+  color: #8a6400;
+  background: #fff9e6;
+}
+
+.egov-ext-fav-btn.is-favorite {
+  border-color: #d39e00;
+  color: #8a6400;
+  background: #fff6d6;
+}
+
+.egov-ext-fav-btn.is-favorite svg {
+  fill: #e0a100;
+  color: #e0a100;
+}
+
+.egov-ext-fav-btn.has-error {
+  border-color: #b3261e;
+  color: #b3261e;
+  background: #fdecea;
+}
+
+.egov-ext-fav-btn.is-popping svg {
+  animation: egov-ext-fav-pop 0.4s ease-out;
+}
+
+@keyframes egov-ext-fav-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .egov-ext-fav-btn.is-popping svg {
+    animation: none;
   }
 }
 

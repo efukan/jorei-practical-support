@@ -132,14 +132,121 @@ async function main() {
     assert.deepStrictEqual(popupSelects.sort(), optionsSelects.sort(), 'popup と options の select 設定キーが一致する');
   });
 
+  await runAsyncTest('ポップアップのお気に入り: 一覧・絞り込み・開いている例規の登録・最新の版で開く・条例Webアーカイブの検索', async () => {
+    const sync = {
+      egovSettings: { global: true },
+      'joreiFav:011002-71650058': { i: 'c2401-011002-71650058', t: '札幌市情報公開条例', p: '北海道 札幌市', a: 2000 },
+      'joreiFav:342092-03230958': { i: 'c2607-342092-03230958', t: '三次市空家等対策の推進に関する条例', p: '広島県 三次市', a: 1000 }
+    };
+    const created = [];
+    const fetched = [];
+    const dom = new JSDOM(popupHtml, {
+      runScripts: 'dangerously',
+      url: 'chrome-extension://ext/popup.html',
+      beforeParse(window) {
+        window.chrome = {
+          storage: {
+            sync: {
+              get: async (keys) => {
+                if (keys === null || keys === undefined) return { ...sync };
+                if (typeof keys === 'string') return sync[keys] === undefined ? {} : { [keys]: sync[keys] };
+                return {};
+              },
+              set: async (obj) => { Object.assign(sync, obj); },
+              remove: async (key) => { delete sync[key]; }
+            },
+            onChanged: { addListener() {} }
+          },
+          tabs: {
+            query: async () => [{ id: 10, url: 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-012025-11111111' }],
+            sendMessage: async (tabId, msg) => (msg.type === 'EGOV_GET_REIKI_INFO'
+              ? { reiki: { id: 'c2607-012025-11111111', title: '旭川市景観条例', place: '北海道 旭川市' } }
+              : undefined),
+            create: (opts) => { created.push(opts.url); }
+          },
+          runtime: { openOptionsPage: () => {}, getManifest: () => ({ version: '9.9.9' }) }
+        };
+        window.fetch = async (url) => {
+          fetched.push(String(url));
+          const latest = String(url).includes('011002-71650058') ? [{ id: 'c2607-011002-71650058' }] : [];
+          return { ok: true, json: async () => ({ response: { docs: latest } }) };
+        };
+        window.close = () => {};
+      }
+    });
+    const window = dom.window;
+    const document = window.document;
+    window.eval(fs.readFileSync(path.join(ROOT_DIR, 'js/favorites.js'), 'utf8'));
+    window.eval(popupJs);
+    await new Promise(r => setTimeout(r, 60));
+
+    const titles = () => Array.from(document.querySelectorAll('#favorite-list .law-title')).map(el => el.textContent);
+    assert.deepStrictEqual(titles(), ['札幌市情報公開条例', '三次市空家等対策の推進に関する条例'], '登録の新しい順');
+    assert.strictEqual(document.getElementById('favorite-count').textContent, '（2）');
+
+    // 題名・自治体名で絞り込む（全角・半角・空白の違いは気にしない）
+    const input = document.getElementById('fav-search');
+    input.value = '広島　空家';
+    input.dispatchEvent(new window.Event('input'));
+    assert.deepStrictEqual(titles(), ['三次市空家等対策の推進に関する条例']);
+    assert.strictEqual(document.getElementById('favorite-count').textContent, '（1／2）');
+    assert(!document.getElementById('site-search').hidden, '入力があれば条例Webアーカイブの検索ボタンを出す');
+    input.value = '該当なし';
+    input.dispatchEvent(new window.Event('input'));
+    assert(!document.getElementById('favorite-nomatch').hidden, '一致しなければそう書く');
+    // Enter で条例Webアーカイブの検索を新しいタブで開く
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' }));
+    assert.strictEqual(created.pop(), 'https://jorei.slis.doshisha.ac.jp/search?simple=' + encodeURIComponent('該当なし'));
+    input.value = '';
+    input.dispatchEvent(new window.Event('input'));
+
+    // 開いている例規を ☆ で登録すると、版を除いた ID の鍵で保存し、一覧の先頭にも出す
+    const current = document.getElementById('current-section');
+    assert(!current.hidden, '本文画面のタブなら開いている例規を出す');
+    current.querySelector('.fav-toggle').click();
+    await new Promise(r => setTimeout(r, 20));
+    assert.strictEqual(sync['joreiFav:012025-11111111'].i, 'c2607-012025-11111111');
+    assert.strictEqual(sync['joreiFav:012025-11111111'].t, '旭川市景観条例');
+    assert.strictEqual(titles()[0], '旭川市景観条例');
+    assert(current.querySelector('.fav-toggle').classList.contains('is-favorite'));
+    assert(document.querySelector('#favorite-list .fav-toggle[data-key="012025-11111111"]').classList.contains('is-favorite'), '一覧の ☆ もそろえる');
+
+    // 一覧の ☆ で外しても行は残し、☆ だけ白抜きにする
+    document.querySelector('#favorite-list .fav-toggle[data-key="342092-03230958"]').click();
+    await new Promise(r => setTimeout(r, 20));
+    assert.strictEqual(sync['joreiFav:342092-03230958'], undefined);
+    assert(titles().includes('三次市空家等対策の推進に関する条例'), '外した行はその場では消さない');
+
+    // 開くときは最新の版を問い合わせる（登録したのは c2401 の版）
+    Array.from(document.querySelectorAll('#favorite-list .law-open')).find(b => b.textContent.includes('札幌市')).click();
+    await new Promise(r => setTimeout(r, 20));
+    assert(fetched.some(u => u.includes('/api/reiki/select') && u.includes(encodeURIComponent('reiki_id:"011002-71650058"')) && u.includes('collection%3Alatest')), fetched.join('\n'));
+    assert.strictEqual(created.pop(), 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-011002-71650058');
+    // 最新の版に無ければ登録した版を開く
+    Array.from(document.querySelectorAll('#favorite-list .law-open')).find(b => b.textContent.includes('三次市')).click();
+    await new Promise(r => setTimeout(r, 20));
+    assert.strictEqual(created.pop(), 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-342092-03230958');
+  });
+
   runTest('popup.html が 2段グリッド (settings-grid) 構造を採用していること', () => {
     const grids = popupDoc.querySelectorAll('.settings-grid');
     assert(grids.length >= 2, 'popup.html に settings-grid が2セクション以上存在する');
   });
 
-  runTest('popup.html はスクロールせずにフォント設定が見える並び（読書環境が先頭）であること', () => {
-    const sections = Array.from(popupDoc.querySelectorAll('.section-group'));
-    assert(sections[0] && sections[0].querySelector('#feature-fontFamily'), '最初のセクションにフォントの選択がある');
+  runTest('popup.html は「機能の設定」の折りたたみ（先頭が読書環境）の下に、絞り込み欄とお気に入りの一覧を置くこと', () => {
+    const panel = popupDoc.getElementById('settings-panel');
+    assert(panel && panel.tagName === 'DETAILS', '機能の設定は折りたたみ');
+    assert(!panel.hasAttribute('open'), '開くたびに閉じた状態から始める');
+    const sections = Array.from(panel.querySelectorAll('.section-group'));
+    assert(sections[0] && sections[0].querySelector('#feature-fontFamily'), '折りたたみの最初のセクションにフォントの選択がある');
+    assert(panel.querySelector('#open-options'), '詳細設定のボタンも折りたたみの中');
+    // 折りたたみ → 絞り込み欄 → お気に入りの順
+    const order = ['settings-panel', 'fav-search', 'favorites-section'].map(id => popupDoc.getElementById(id));
+    order.forEach((el, i) => assert(el, `#${['settings-panel', 'fav-search', 'favorites-section'][i]} がある`));
+    const DOC_POS = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+    assert(order[0].compareDocumentPosition(order[1]) & DOC_POS, '絞り込み欄は折りたたみの下');
+    assert(order[1].compareDocumentPosition(order[2]) & DOC_POS, 'お気に入りは絞り込み欄の下');
+    assert(popupHtml.indexOf('js/favorites.js') < popupHtml.indexOf('js/popup.js'), 'favorites.js を popup.js より先に読む');
     // 全体のオン・オフはヘッダーの中（1段ぶん高さを節約）
     assert(popupDoc.querySelector('header #feature-global'), '#feature-global がヘッダーにある');
     // 版の表示は manifest から入れる（手書きすると古いまま残る）

@@ -18,14 +18,17 @@ English version follows the Japanese version. (日本語版の後に英語版が
 
 *   **`storage` (chrome.storage.sync)**
     *   **目的**: ユーザーが設定画面（オプションページ）で切り替えた各機能のON/OFF状態（例：横書き変換の有効化、括弧薄字化の有効化など）を保持および同期するため。
-    *   **同期の仕組み**: 設定データは Google アカウントの同期機能（`chrome.storage.sync`）を利用して同期されるため、データは Google の安全なインフラを介してのみ処理され、開発者を含む第三者がこれにアクセスすることはありません。
+    *   **お気に入り**: 「☆ お気に入り」で登録した例規（例規のID・題名・自治体名・登録日時。最大300件）も、他の端末でも使えるよう `chrome.storage.sync` に保存します。ポップアップの ☆ で外せます。
+    *   **同期の仕組み**: 設定データとお気に入りは Google アカウントの同期機能（`chrome.storage.sync`）を利用して同期されるため、データは Google の安全なインフラを介してのみ処理され、開発者を含む第三者がこれにアクセスすることはありません。
 *   **`storage` (chrome.storage.local)**
     *   **目的**: 「条文比較表」で比べるために選んだ例規（例規のID・題名・自治体名。最大8件）を、検索結果や他のタブとの間で保持するため。この情報はユーザーの端末の中にだけ保存され、同期も外部への送信もされません。「空にする」で消せます。
 
 ### 3. 法令・条例データの処理および外部API通信について
 本拡張機能は、ユーザーが閲覧している 条例Webアーカイブデータベース（`jorei.slis.doshisha.ac.jp`）のウェブページ上で動作します。表示されている条例文書のテキスト解析（漢数字の算用数字への変換、定義語の抽出、字下げ補正など）は原則としてすべてローカル（ユーザーの端末上）で実行されます。
 
-本文中で言及された同じ自治体の別の例規のプレビュー、条例の「規則で定める」から委任先の規則を出す機能（押したときのみ）、親の条例の定義語の読み込み（ボタンを押したときのみ）、および「条文比較表」（比較表を開いたとき、比較表の画面で例規を検索して足したときのみ）では、閲覧中のサイトと同じ条例Webアーカイブデータベース（`jorei.slis.doshisha.ac.jp`）から公開されている例規の本文や検索結果を取得します。送るのは取得したい例規の名称またはID（委任先の規則を探すときは、閲覧中の条例の題名と自治体）、比較表の画面でユーザーが入力した検索語（例規の題名・自治体名）だけで、ユーザーの個人情報や閲覧履歴は含みません。
+本文中で言及された同じ自治体の別の例規のプレビュー、条例の「規則で定める」から委任先の規則を出す機能（押したときのみ）、親の条例の定義語の読み込み（ボタンを押したときのみ）、「条文比較表」（比較表を開いたとき、比較表の画面で例規を検索して足したときのみ）、およびポップアップからお気に入りの例規を開くとき（その例規の最新の版を確かめるため）では、閲覧中のサイトと同じ条例Webアーカイブデータベース（`jorei.slis.doshisha.ac.jp`）から公開されている例規の本文や検索結果を取得します。送るのは取得したい例規の名称またはID（委任先の規則を探すときは、閲覧中の条例の題名と自治体）、比較表の画面でユーザーが入力した検索語（例規の題名・自治体名）だけで、ユーザーの個人情報や閲覧履歴は含みません。
+
+ツールバーのポップアップを開いたとき、今のタブが条例Webアーカイブデータベースの例規のページであれば、その例規のID・題名・自治体名をページから読み取り、「開いている例規」として表示します（端末内で行い、外部へは送りません）。ポップアップの欄で Enter を押したときは、入力した語を含む条例Webアーカイブデータベースの検索結果のページ（`/search?simple=…`）を新しいタブで開きます。入力した語は、開いたページの URL として条例Webアーカイブデータベースに届きます（お気に入りの絞り込みは端末内で行います）。
 
 また、「国の引用法令プレビュー」機能が有効な場合、ユーザーが条例本文中の国の法律（例: 地方自治法、建築基準法等）の引用リンクにマウスを乗せた際に限り、該当する条文データを取得するためにデジタル庁の公式**「e-Gov法令API」（`https://laws.e-gov.go.jp/`）**へ公開データのGETリクエストを送信します。この通信において、ユーザーの個人情報、端末情報、閲覧履歴、Cookie、認証情報などが送信・収集されることは一切ありません。
 
@@ -46,14 +49,17 @@ The Extension uses the following permissions and APIs. These are used solely to 
 
 *   **`storage` (chrome.storage.sync)**
     *   **Purpose**: To save and synchronize the user's preferences and feature ON/OFF settings (e.g., enabling horizontal conversion, enabling parenthesis dimming) set on the options page.
-    *   **Sync Mechanism**: Settings data is synchronized using Google's account sync feature (`chrome.storage.sync`). The data is processed only through Google's secure infrastructure, and no third party, including the developer, has access to it.
+    *   **Favorites**: Ordinances the user stars with "☆ お気に入り" (ordinance ID, title, municipality and the time added; up to 300) are also saved in `chrome.storage.sync` so they are available on the user's other devices. They can be removed with the star in the popup.
+    *   **Sync Mechanism**: Settings data and favorites are synchronized using Google's account sync feature (`chrome.storage.sync`). The data is processed only through Google's secure infrastructure, and no third party, including the developer, has access to it.
 *   **`storage` (chrome.storage.local)**
     *   **Purpose**: To keep the ordinances the user selected for the "Provision Comparison Table" (ordinance ID, title and municipality; up to 8) across search result pages and tabs. This data stays on the user's device only; it is neither synchronized nor transmitted. It can be cleared with the "空にする" (Clear) button.
 
 ### 3. Processing of Legal Data and External API Requests
 The Extension operates on the official Ordinance Web Archive DB webpages (`jorei.slis.doshisha.ac.jp`). Text processing of the displayed documents is performed locally on the user's device.
 
-Previews of other ordinances of the same municipality, showing the rule that receives a delegation such as "規則で定める" (only when the user presses it), loading definitions from the parent ordinance (only when the user presses the button), and the "Provision Comparison Table" (only when the user opens it, or searches for and adds an ordinance on the comparison page) retrieve public ordinance texts or search results from the same Ordinance Web Archive DB (`jorei.slis.doshisha.ac.jp`) the user is viewing. Only the name or ID of the ordinance to retrieve (to find the delegated rules, the title and municipality of the ordinance being viewed), and the search words the user types on the comparison page (ordinance titles and municipality names), are sent; no personal data or browsing history is included.
+Previews of other ordinances of the same municipality, showing the rule that receives a delegation such as "規則で定める" (only when the user presses it), loading definitions from the parent ordinance (only when the user presses the button), the "Provision Comparison Table" (only when the user opens it, or searches for and adds an ordinance on the comparison page), and opening a favorite from the popup (to find the latest version of that ordinance) retrieve public ordinance texts or search results from the same Ordinance Web Archive DB (`jorei.slis.doshisha.ac.jp`) the user is viewing. Only the name or ID of the ordinance to retrieve (to find the delegated rules, the title and municipality of the ordinance being viewed), and the search words the user types on the comparison page (ordinance titles and municipality names), are sent; no personal data or browsing history is included.
+
+When the toolbar popup is opened and the current tab is an ordinance page of the Ordinance Web Archive DB, the popup reads that ordinance's ID, title and municipality from the page to show it as "開いている例規" (the ordinance being viewed); this happens on the device and nothing is sent. When the user presses Enter in the popup's input box, the Extension opens the Ordinance Web Archive DB's search results page for the typed words (`/search?simple=…`) in a new tab, so the typed words reach that site as part of the page URL (filtering the favorites list by those words is done on the device).
 
 When the "National Law Preview" feature is enabled, upon hovering over a national statutory reference (e.g., Local Autonomy Act, Building Standards Act), the Extension sends a GET request to Japan Digital Agency's official **e-Gov Law API (`https://laws.e-gov.go.jp/`)** solely to retrieve the relevant public statutory provisions. No personal data, browsing history, cookies, or identifiers are transmitted or stored during this process.
 

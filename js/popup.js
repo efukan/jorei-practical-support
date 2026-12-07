@@ -24,7 +24,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     jump: document.getElementById('feature-jump'),
     toc: document.getElementById('feature-toc'),
     compare: document.getElementById('feature-compare'),
-    queryNav: document.getElementById('feature-queryNav')
+    queryNav: document.getElementById('feature-queryNav'),
+    favorite: document.getElementById('feature-favorite')
   };
 
   const defaultSettings = {
@@ -38,6 +39,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     quickToggle: true,
     compare: true,
     queryNav: true,
+    favorite: true,
     dim: true,
     conjunction: true,
     horizontal: true,
@@ -165,4 +167,304 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+});
+
+/* ------------------------------------------------------------------ */
+/* お気に入り（保存は js/favorites.js）                                  */
+/* ------------------------------------------------------------------ */
+/*
+ * - 一覧: 登録の新しい順。押すと、その例規の最新の版を条例Webアーカイブに1回問い合わせて新しいタブで開く
+ *   （最新の版に無い＝廃止・削除等なら、登録した版を開く）。
+ * - 一覧の ☆ で外した行はその場では消さず、☆ だけ白抜きにする（押し間違えてもすぐ戻せる）。次に開いたときに消える。
+ * - 上の欄: 題名・自治体名で絞り込む。Enter で条例Webアーカイブの検索（/search?simple=）を新しいタブで開く。
+ * - 今のタブが例規の本文画面なら「開いている例規」を出し、☆ で登録できる（本文画面の content script に聞く）。
+ */
+document.addEventListener('DOMContentLoaded', async () => {
+  const ext = window.egovExt || {};
+  const SITE_ORIGIN = 'https://jorei.slis.doshisha.ac.jp';
+  const RESOLVE_TIMEOUT_MS = 4000;
+
+  const searchInput = document.getElementById('fav-search');
+  const siteSearchBtn = document.getElementById('site-search');
+  const siteSearchLabel = document.getElementById('site-search-label');
+  const notice = document.getElementById('popup-notice');
+  const currentSection = document.getElementById('current-section');
+  const currentList = document.getElementById('current-list');
+  const favoriteList = document.getElementById('favorite-list');
+  const favoriteEmpty = document.getElementById('favorite-empty');
+  const favoriteNoMatch = document.getElementById('favorite-nomatch');
+  const favoriteCount = document.getElementById('favorite-count');
+  if (!searchInput || !favoriteList || !ext.loadFavorites) return;
+
+  const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    + '<polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7" '
+    + 'stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+
+  /** @type {Array<{key: string, id: string, title: string, place: string, addedAt: number}>} */
+  let favorites = [];
+  /** 登録済みの鍵（版を除いた ID）。☆ の見た目はここを見て決める */
+  let favoriteKeys = new Set();
+  /** @type {{id: string, title: string, place: string}|null} */
+  let currentReiki = null;
+
+  let noticeTimer = null;
+  function showNotice(message) {
+    notice.textContent = message;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 6000);
+  }
+
+  function renderStar(btn, isFavorite) {
+    btn.classList.toggle('is-favorite', isFavorite);
+    btn.setAttribute('aria-pressed', isFavorite ? 'true' : 'false');
+    const label = isFavorite ? 'お気に入りから外す' : 'お気に入りに加える';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+
+  /** 一覧・開いている例規の両方にある ☆ をそろえる */
+  function syncStars() {
+    document.querySelectorAll('.fav-toggle').forEach(btn => {
+      renderStar(btn, favoriteKeys.has(btn.dataset.key));
+    });
+  }
+
+  function updateCount(shown) {
+    const total = favorites.filter(f => favoriteKeys.has(f.key)).length;
+    if (total === 0) favoriteCount.textContent = '';
+    else if (shown !== undefined && shown !== favorites.length) favoriteCount.textContent = `（${shown}／${total}）`;
+    else favoriteCount.textContent = `（${total}）`;
+  }
+
+  /**
+   * 最新の版の ID を条例Webアーカイブに聞く（版を除いた ID で、収録が latest のもの）。分からなければ null
+   * @param {string} key
+   * @returns {Promise<string|null>}
+   */
+  async function resolveLatestId(key) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(key)) return null;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), RESOLVE_TIMEOUT_MS) : null;
+    try {
+      const params = new URLSearchParams({ wt: 'json', rows: '1', fl: 'id', q: `reiki_id:"${key}"`, fq: 'collection:latest' });
+      const res = await fetch(`${SITE_ORIGIN}/api/reiki/select?${params}`, controller ? { signal: controller.signal } : undefined);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const doc = data && data.response && data.response.docs && data.response.docs[0];
+      return doc && /^[A-Za-z0-9_-]{1,64}$/.test(String(doc.id || '')) ? String(doc.id) : null;
+    } catch (e) {
+      console.debug('egov-ext: 最新の版を確かめられませんでした:', e);
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  function openTab(url) {
+    chrome.tabs.create({ url });
+    window.close();
+  }
+
+  async function openFavorite(fav, button) {
+    if (button.getAttribute('aria-busy') === 'true') return;
+    button.setAttribute('aria-busy', 'true');
+    const latest = await resolveLatestId(fav.key);
+    openTab(ext.getReikiPageUrl(latest || fav.id));
+  }
+
+  /**
+   * 一覧の1行（開くボタン＋☆）を作る
+   * @param {{key: string, id: string, title: string, place: string}} item
+   * @param {{current?: boolean}} [options] - 開いている例規の行（押しても開かない）
+   * @returns {HTMLLIElement}
+   */
+  function buildItem(item, options) {
+    const isCurrent = !!(options && options.current);
+    const li = document.createElement('li');
+    li.className = 'law-item' + (isCurrent ? ' law-item--current' : '');
+
+    const open = document.createElement(isCurrent ? 'div' : 'button');
+    open.className = 'law-open';
+    if (!isCurrent) {
+      open.type = 'button';
+      open.title = `${item.title} を新しいタブで開く（最新の版）`;
+      open.addEventListener('click', () => openFavorite(item, open));
+    }
+    const title = document.createElement('span');
+    title.className = 'law-title';
+    title.textContent = item.title;
+    open.appendChild(title);
+    if (item.place) {
+      const meta = document.createElement('span');
+      meta.className = 'law-meta';
+      meta.textContent = item.place;
+      open.appendChild(meta);
+    }
+
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.className = 'fav-toggle';
+    star.dataset.key = item.key;
+    star.innerHTML = STAR_SVG;
+    renderStar(star, favoriteKeys.has(item.key));
+    star.addEventListener('click', async () => {
+      const adding = !favoriteKeys.has(item.key);
+      // 保存を待たずに見た目を先に変え、保存できなかったら戻す
+      if (adding) favoriteKeys.add(item.key);
+      else favoriteKeys.delete(item.key);
+      syncStars();
+      updateCount();
+      const result = adding ? await ext.addFavorite(item) : await ext.removeFavorite(item.key);
+      if (!result.ok) {
+        if (adding) favoriteKeys.delete(item.key);
+        else favoriteKeys.add(item.key);
+        syncStars();
+        updateCount();
+        showNotice(ext.describeFavoriteError(result));
+        return;
+      }
+      // 開いている例規を登録したら、一覧にもすぐ出す
+      if (adding && !favorites.some(f => f.key === item.key)) {
+        favorites.unshift({ ...item, addedAt: Date.now() });
+        renderList();
+      }
+    });
+
+    li.appendChild(open);
+    li.appendChild(star);
+    return li;
+  }
+
+  function normalize(s) {
+    return String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  }
+
+  /** 入力した語（空白で区切った語のすべて）を題名か自治体名に含むお気に入りだけを出す */
+  function renderList() {
+    const terms = searchInput.value.split(/[\s　]+/).map(normalize).filter(Boolean);
+    const shown = favorites.filter(f => {
+      if (terms.length === 0) return true;
+      const text = normalize(f.title + ' ' + f.place);
+      return terms.every(t => text.includes(t));
+    });
+    favoriteList.textContent = '';
+    shown.forEach(f => favoriteList.appendChild(buildItem(f)));
+    favoriteEmpty.hidden = favorites.length > 0;
+    favoriteNoMatch.hidden = !(favorites.length > 0 && shown.length === 0);
+    if (!favoriteNoMatch.hidden) favoriteNoMatch.textContent = '一致するお気に入りはありません。Enter で条例Webアーカイブを検索できます。';
+    updateCount(terms.length > 0 ? shown.length : undefined);
+  }
+
+  function renderCurrent() {
+    currentList.textContent = '';
+    currentSection.hidden = !currentReiki;
+    if (!currentReiki) return;
+    const key = ext.favoriteKeyOf(currentReiki.id);
+    if (!key) {
+      currentSection.hidden = true;
+      return;
+    }
+    currentList.appendChild(buildItem({ key, id: currentReiki.id, title: currentReiki.title, place: currentReiki.place }, { current: true }));
+  }
+
+  async function loadFavorites() {
+    favorites = await ext.loadFavorites();
+    favoriteKeys = new Set(favorites.map(f => f.key));
+    renderList();
+    syncStars();
+  }
+
+  /** 今のタブが例規の本文画面なら、その content script に例規の ID・題名・自治体を聞く */
+  async function loadCurrentReiki() {
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = tabs && tabs[0];
+      if (!tab || typeof tab.id !== 'number') return;
+      // 例規の本文画面のタブにだけ聞く（対象サイトは host_permissions にあるので URL が読める。
+      // URL が読めないタブは対象サイトではない）
+      if (!tab.url || !/^https?:\/\/jorei\.slis\.doshisha\.ac\.jp\/reiki\//.test(tab.url)) return;
+      const reply = await chrome.tabs.sendMessage(tab.id, { type: 'EGOV_GET_REIKI_INFO' });
+      currentReiki = reply && reply.reiki && reply.reiki.id ? reply.reiki : null;
+    } catch (e) {
+      currentReiki = null; // 拡張機能を読み込み直す前から開いていたタブ等は返事をしない
+    }
+    renderCurrent();
+  }
+
+  function siteSearchUrl(query) {
+    return `${SITE_ORIGIN}/search?simple=${encodeURIComponent(query)}`;
+  }
+
+  function updateSiteSearch() {
+    const q = searchInput.value.trim();
+    siteSearchBtn.hidden = !q;
+    if (q) siteSearchLabel.textContent = `「${q}」を条例Webアーカイブで検索`;
+  }
+
+  searchInput.addEventListener('input', () => {
+    renderList();
+    updateSiteSearch();
+  });
+
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.isComposing) return; // 変換確定の Enter では検索しない
+    if (e.key === 'Enter') {
+      const q = searchInput.value.trim();
+      if (!q) return;
+      e.preventDefault();
+      openTab(siteSearchUrl(q));
+    } else if (e.key === 'ArrowDown') {
+      const first = favoriteList.querySelector('.law-open');
+      if (first) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
+
+  siteSearchBtn.addEventListener('click', () => {
+    const q = searchInput.value.trim();
+    if (q) openTab(siteSearchUrl(q));
+  });
+
+  // 一覧の中は ↑↓ で行を移れるようにする（先頭で ↑ なら入力欄へ戻る）
+  favoriteList.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const current = e.target;
+    if (!current || !current.classList || !current.classList.contains('law-open')) return;
+    const buttons = Array.from(favoriteList.querySelectorAll('.law-open'));
+    const index = buttons.indexOf(current);
+    e.preventDefault();
+    if (e.key === 'ArrowDown' && index < buttons.length - 1) buttons[index + 1].focus();
+    else if (e.key === 'ArrowUp') {
+      if (index > 0) buttons[index - 1].focus();
+      else searchInput.focus();
+    }
+  });
+
+  // 別のタブ・同期している別の端末で登録・解除されたら合わせる（この画面で外した行は残す）
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (!ext.isFavoritesChange(changes, areaName)) return;
+      let added = false;
+      Object.keys(changes).forEach(k => {
+        if (!k.startsWith(ext.FAVORITE_KEY_PREFIX)) return;
+        const key = k.slice(ext.FAVORITE_KEY_PREFIX.length);
+        if (changes[k].newValue) {
+          favoriteKeys.add(key);
+          if (!favorites.some(f => f.key === key)) added = true;
+        } else {
+          favoriteKeys.delete(key);
+        }
+      });
+      if (added) loadFavorites();
+      else {
+        syncStars();
+        updateCount();
+      }
+    });
+  }
+
+  await Promise.all([loadFavorites(), loadCurrentReiki()]);
 });

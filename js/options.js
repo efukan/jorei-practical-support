@@ -26,7 +26,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     jump: document.getElementById('feature-jump'),
     toc: document.getElementById('feature-toc'),
     compare: document.getElementById('feature-compare'),
-    queryNav: document.getElementById('feature-queryNav')
+    queryNav: document.getElementById('feature-queryNav'),
+    favorite: document.getElementById('feature-favorite')
   };
 
   // 初期設定のデフォルト値
@@ -41,6 +42,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     quickToggle: true,
     compare: true,
     queryNav: true,
+    favorite: true,
     dim: true,
     conjunction: true,
     horizontal: true,

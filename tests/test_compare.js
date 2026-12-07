@@ -746,15 +746,33 @@ async function main() {
 
   /* ---------------------------------------------------------------- */
   /** content_scripts を読み込んだ対象サイトの窓（入口のテスト用） */
-  async function entryWindow(url, bodyHtml, stored = []) {
+  async function entryWindow(url, bodyHtml, stored = [], syncData = {}) {
     const dom = new JSDOM(`<!DOCTYPE html><html><body>${bodyHtml}</body></html>`, { url, runScripts: 'outside-only', pretendToBeVisual: true });
     const w = dom.window;
     const local = { egovCompareBasket: stored };
+    const sync = { ...syncData };
     const sent = [];
     const listeners = [];
+    const messageListeners = [];
     w.chrome = {
       storage: {
-        sync: { get: async () => ({}), set: async () => {} },
+        sync: {
+          get: async (keys) => {
+            if (keys === null || keys === undefined) return { ...sync };
+            if (typeof keys === 'string') return sync[keys] === undefined ? {} : { [keys]: sync[keys] };
+            return {};
+          },
+          set: async (obj) => {
+            Object.assign(sync, obj);
+            const changes = {};
+            Object.keys(obj).forEach(k => { changes[k] = { newValue: obj[k] }; });
+            listeners.forEach(fn => fn(changes, 'sync'));
+          },
+          remove: async (key) => {
+            delete sync[key];
+            listeners.forEach(fn => fn({ [key]: { oldValue: true } }, 'sync'));
+          }
+        },
         local: {
           get: async () => ({ ...local }),
           set: async (obj) => {
@@ -765,13 +783,13 @@ async function main() {
         },
         onChanged: { addListener: (fn) => listeners.push(fn) }
       },
-      runtime: { onMessage: { addListener() {} }, sendMessage: (msg) => sent.push(msg) }
+      runtime: { onMessage: { addListener: (fn) => messageListeners.push(fn) }, sendMessage: (msg) => sent.push(msg) }
     };
     w.fetch = async () => ({ ok: false, status: 599, json: async () => ({}) });
     w.requestIdleCallback = undefined;
     manifest.content_scripts[0].js.forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
     await wait(30);
-    return { w, doc: w.document, local, sent };
+    return { w, doc: w.document, local, sent, sync, messageListeners };
   }
 
   const card = (id, title, place) => `<div class="reiki"><div class="columns reiki-title"><div class="column is-narrow is-7"><h1><a href="/reiki/${id}?keyword=x" target="_blank">${title}</a></h1></div><div class="column has-text-right"> 第10編：建設 </div></div><div class="reiki-content"><div>${place} <span>&nbsp;令和5年12月15日 条例第38号</span></div></div></div>`;
@@ -824,8 +842,8 @@ async function main() {
       <div id="content" class="column">${grBody(GOTO)}</div></div></div>`;
     const { w, doc, local } = await entryWindow('https://jorei.slis.doshisha.ac.jp/reiki/c2607-342092-03230958', page,
       [{ id: 'c2607-1-a', title: '萩市空家等対策の推進に関する条例', place: '山口県 萩市' }]);
-    const box = doc.querySelector('div.title > .egov-ext-compare-entry');
-    assert.ok(box, '題名の下に置く');
+    const box = doc.querySelector('div.title > h1 + .egov-ext-title-tools > .egov-ext-compare-entry');
+    assert.ok(box, '題名の下の道具の行に置く');
     const find = box.querySelector('.egov-ext-compare-find');
     assert.strictEqual(find.getAttribute('href'), `/search?simple=${encodeURIComponent('空家等対策の推進に関する条例')}`);
     const add = box.querySelector('.egov-ext-compare-add');
@@ -840,6 +858,87 @@ async function main() {
     await w.egovExt.setupCompareEntry({ global: true, compare: false });
     assert.ok(!doc.querySelector('.egov-ext-compare-entry'));
     assert.ok(!doc.getElementById('egov-ext-compare-bar'));
+  });
+
+  await runTest('お気に入り（本文）: 題名の下の行の先頭に「☆ お気に入り」を置き、版を除いた ID の鍵で登録・解除する', async () => {
+    const page = `<div class="reiki-detail"><div class="title"><h1>三次市空家等対策の推進に関する条例</h1></div>
+      <div class="columns"><div class="column is-2 meta"><aside class="menu"><p class="menu-label"> 自治体 </p><ul class="menu-list"><li>広島県&nbsp;三次市</li></ul></aside></div>
+      <div id="content" class="column">${grBody(GOTO)}</div></div></div>`;
+    const { w, doc, sync, messageListeners } = await entryWindow('https://jorei.slis.doshisha.ac.jp/reiki/c2607-342092-03230958', page, [],
+      { 'joreiFav:011002-71650058': { i: 'c2607-011002-71650058', t: '札幌市情報公開条例', p: '北海道 札幌市', a: 1 } });
+    const row = doc.querySelector('div.title > h1 + .egov-ext-title-tools');
+    assert.ok(row, '題名の直後に道具の行');
+    const btn = row.firstElementChild;
+    assert.ok(btn.classList.contains('egov-ext-fav-btn'), 'お気に入りは行の先頭（比較に加えるの前）');
+    assert.ok(btn.nextElementSibling.classList.contains('egov-ext-compare-entry'));
+    assert.strictEqual(btn.getAttribute('aria-pressed'), 'false');
+    assert.ok(btn.getAttribute('data-egov-hint'), '説明の札を付ける');
+    assert.ok(!btn.hasAttribute('title'));
+    btn.click();
+    await wait(20);
+    eq(Object.keys(sync).sort(), ['joreiFav:011002-71650058', 'joreiFav:342092-03230958']);
+    const saved = sync['joreiFav:342092-03230958'];
+    assert.strictEqual(saved.i, 'c2607-342092-03230958');
+    assert.strictEqual(saved.t, '三次市空家等対策の推進に関する条例');
+    assert.strictEqual(saved.p, '広島県 三次市');
+    assert.ok(btn.classList.contains('is-favorite'));
+    assert.strictEqual(btn.textContent, 'お気に入り済み');
+    // 本文の処理（構造索引）は道具の行を拾わない
+    assert.ok(!doc.querySelector('#content .egov-ext-title-tools'));
+
+    // ポップアップの「開いている例規」への返事
+    const replies = [];
+    messageListeners.forEach(fn => fn({ type: 'EGOV_GET_REIKI_INFO' }, {}, (r) => replies.push(r)));
+    eq(replies, [{ reiki: { id: 'c2607-342092-03230958', title: '三次市空家等対策の推進に関する条例', place: '広島県 三次市' } }]);
+
+    // ほかの画面（ポップアップ等）で外されたら見た目を合わせる
+    await w.chrome.storage.sync.remove('joreiFav:342092-03230958');
+    await wait(200);
+    assert.ok(!btn.classList.contains('is-favorite'));
+    // もう一度押すと登録、もう一度で解除
+    btn.click();
+    await wait(20);
+    assert.ok(sync['joreiFav:342092-03230958']);
+    btn.click();
+    await wait(20);
+    assert.strictEqual(sync['joreiFav:342092-03230958'], undefined);
+
+    // 設定でオフにするとボタンを消す（比較の入口は残る）。両方オフなら行ごと消す
+    await w.egovExt.setupFavoriteButton({ global: true, favorite: false });
+    assert.ok(!doc.querySelector('.egov-ext-fav-btn'));
+    assert.ok(doc.querySelector('.egov-ext-title-tools > .egov-ext-compare-entry'));
+    await w.egovExt.setupCompareEntry({ global: true, compare: false });
+    assert.ok(!doc.querySelector('.egov-ext-title-tools'));
+  });
+
+  await runTest('お気に入り（本文）: 条文比較表がオフでもボタンを題名の下に出し、行を作り直し続けない', async () => {
+    const page = `<div class="reiki-detail"><div class="title"><h1>三次市空家等対策の推進に関する条例</h1></div>
+      <div class="columns"><div id="content" class="column">${grBody(GOTO)}</div></div></div>`;
+    const { w, doc } = await entryWindow('https://jorei.slis.doshisha.ac.jp/reiki/c2607-342092-03230958', page);
+    // 両方を一度消し、比較の入口はオフのままお気に入りだけを出す（行を新しく作る道すじ）
+    await w.egovExt.setupFavoriteButton({ global: true, favorite: false });
+    await w.egovExt.setupCompareEntry({ global: true, compare: false });
+    assert.ok(!doc.querySelector('.egov-ext-title-tools'));
+    await w.egovExt.setupFavoriteButton({ global: true, favorite: true });
+    await wait(400);
+    const btn = doc.querySelector('div.title > h1 + .egov-ext-title-tools > .egov-ext-fav-btn');
+    assert.ok(btn, '比較の入口が無くてもボタンを出す');
+    // 落ち着いたあとは道具の行を作り直さない
+    let mutations = 0;
+    new w.MutationObserver((list) => { mutations += list.length; }).observe(doc.querySelector('div.title'), { childList: true, subtree: true });
+    await wait(500);
+    assert.strictEqual(mutations, 0);
+    assert.strictEqual(doc.querySelector('.egov-ext-fav-btn'), btn);
+  });
+
+  await runTest('お気に入り: 版を除いた鍵の作り方', async () => {
+    const { w } = await entryWindow('https://jorei.slis.doshisha.ac.jp/search?simple=x', '');
+    const ext = w.egovExt;
+    assert.strictEqual(ext.favoriteKeyOf('c2607-011002-71650058'), '011002-71650058');
+    assert.strictEqual(ext.favoriteKeyOf('c1807-011002-71650058'), '011002-71650058', '版が違っても同じ鍵');
+    assert.strictEqual(ext.favoriteKeyOf('abc-123'), 'abc-123', '版の付かない形はそのまま');
+    assert.strictEqual(ext.favoriteKeyOf('a/b'), null);
+    assert.strictEqual(ext.favoriteKeyOf(''), null);
   });
 
   console.log(`\n${passedTests}/${totalTests} 件成功`);

@@ -47,6 +47,7 @@
         "js/query_nav.js",
         "js/compare_core.js",
         "js/compare_entry.js",
+        "js/favorites.js",
         "js/content.js"
       ],
       "run_at": "document_end"

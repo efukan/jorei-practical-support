@@ -99,6 +99,13 @@ window.egovExt = window.egovExt || {};
     } catch (e) {
       console.error("egov-ext: Error setting up the compare entry:", e);
     }
+
+    try {
+      // 題名の下の「☆ お気に入り」（本文と関わらないので、自分で画面の変化を見る）
+      if (ext.setupFavoriteButton) ext.setupFavoriteButton(ext.settings);
+    } catch (e) {
+      console.error("egov-ext: Error setting up the favorite button:", e);
+    }
   }
 
   /**
@@ -604,7 +611,7 @@ window.egovExt = window.egovExt || {};
 
 
   const READING_ENV_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily']);
-  const STYLE_ONLY_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily', 'highlightControl', 'printLayout', 'definitionColor', 'compare']);
+  const STYLE_ONLY_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily', 'highlightControl', 'printLayout', 'definitionColor', 'compare', 'favorite']);
   /** 本文を元に戻さず、その機能の分だけ付け外しできる設定（applyPartialToggles） */
   const PARTIAL_KEYS = new Set(['dim', 'conjunction', 'definition', 'backref', 'quickToggle', 'queryNav', 'delegation']);
 
@@ -698,6 +705,7 @@ window.egovExt = window.egovExt || {};
     ext.settings = nextSettings;
     // 条文比較表の入口（検索結果のチェック欄・題名の下のボタン・左下の欄）は本文と関わらないので、ここで出し入れする
     if (ext.setupCompareEntry) ext.setupCompareEntry(ext.settings);
+    if (ext.setupFavoriteButton) ext.setupFavoriteButton(ext.settings);
 
     if (onlyStyleChanged || partialOnly) {
       if (ext.applyReadingEnv) {

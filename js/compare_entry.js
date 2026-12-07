@@ -145,30 +145,19 @@ window.egovExt = window.egovExt || {};
   /* 本文                                                                */
   /* ------------------------------------------------------------------ */
 
-  /** 本文画面の左の欄の「自治体」の値（「広島県 三次市」） */
-  function sidebarPlace() {
-    const labels = document.querySelectorAll('.menu .menu-label, .menu p, .menu span, .menu div');
-    for (const node of labels) {
-      if (node.children.length === 0 && (node.textContent || '').trim() === '自治体') {
-        let next = node.nextElementSibling;
-        while (next && !/^(UL|OL)$/.test(next.tagName)) next = next.nextElementSibling;
-        const li = next && next.querySelector('li');
-        if (li) return li.textContent.replace(/\s+/g, ' ').trim();
-      }
-    }
-    return '';
-  }
-
   function decorateReiki() {
     const id = ext.getLawIdFromUrl ? ext.getLawIdFromUrl(location.href) : null;
     const h1 = document.querySelector('div.title > h1');
     let box = document.querySelector('.egov-ext-compare-entry');
     if (!id || !h1) {
       if (box) box.remove();
+      if (ext.cleanupTitleToolsRow) ext.cleanupTitleToolsRow();
       return;
     }
     const title = h1.textContent.trim();
-    if (!box || box.parentElement !== h1.parentElement) {
+    // 題名の下の道具の行（お気に入りのボタンと並べる。favorites.js）。無ければ題名の直後に置く
+    const row = ext.getTitleToolsRow ? ext.getTitleToolsRow(h1) : null;
+    if (!box || box.parentElement !== (row || h1.parentElement)) {
       if (box) box.remove();
       box = document.createElement('div');
       box.className = 'egov-ext-compare-entry';
@@ -187,9 +176,10 @@ window.egovExt = window.egovExt || {};
       find.rel = 'noopener noreferrer';
       box.appendChild(add);
       box.appendChild(find);
-      h1.insertAdjacentElement('afterend', box);
+      if (row) row.appendChild(box);
+      else h1.insertAdjacentElement('afterend', box);
     }
-    const place = sidebarPlace();
+    const place = ext.readSidebarPlace ? ext.readSidebarPlace() : '';
     box.dataset.id = id;
     box.dataset.title = title;
     box.dataset.place = place;
@@ -319,6 +309,7 @@ window.egovExt = window.egovExt || {};
     else {
       const box = document.querySelector('.egov-ext-compare-entry');
       if (box) box.remove();
+      if (ext.cleanupTitleToolsRow) ext.cleanupTitleToolsRow();
     }
     renderBar();
   }
@@ -347,6 +338,7 @@ window.egovExt = window.egovExt || {};
     removeSearchMarks();
     const box = document.querySelector('.egov-ext-compare-entry');
     if (box) box.remove();
+    if (ext.cleanupTitleToolsRow) ext.cleanupTitleToolsRow();
     const bar = document.getElementById(BAR_ID);
     if (bar) bar.remove();
     state.barSignature = '';

@@ -33,6 +33,7 @@ window.egovExt = window.egovExt || {};
     quickToggle: true,
     compare: true,
     queryNav: true,
+    favorite: true,
     fontSize: 'default',
     lineHeight: 'default',
     fontFamily: 'ud-gothic'
@@ -1409,6 +1410,24 @@ window.egovExt = window.egovExt || {};
    * @type {string}
    */
   ext.LAW_LINE_SELECTOR = 'div[id^="l"], div[id^="h:hL"], div[id^="h:"]';
+
+  /**
+   * 本文画面の左の欄の「自治体」の値（「広島県 三次市」）。無ければ空の文字列。
+   * 条文比較表の入口（compare_entry.js）とお気に入り（favorites.js）が使う
+   * @returns {string}
+   */
+  ext.readSidebarPlace = function() {
+    const labels = document.querySelectorAll('.menu .menu-label, .menu p, .menu span, .menu div');
+    for (const node of labels) {
+      if (node.children.length === 0 && (node.textContent || '').trim() === '自治体') {
+        let next = node.nextElementSibling;
+        while (next && !/^(UL|OL)$/.test(next.tagName)) next = next.nextElementSibling;
+        const li = next && next.querySelector('li');
+        if (li) return li.textContent.replace(/\s+/g, ' ').trim();
+      }
+    }
+    return '';
+  };
 
   /**
    * URLから法令・条例のID（例: c2601-075426-78551665）を抽出する共通ヘルパー関数

@@ -11,9 +11,26 @@
   --md-sys-color-text-main: #1F1F1F;
   --md-sys-color-text-muted: #5F6368;
 
+  /* お気に入りの星・お知らせ */
+  --md-comp-star: #e0a100;
+  --md-comp-danger: #b3261e;
+  --md-comp-danger-bg: rgba(179, 38, 30, 0.08);
+  --md-comp-tint: rgba(25, 88, 114, 0.06);
+  --md-comp-tint-strong: rgba(25, 88, 114, 0.12);
+
   /* OS標準フォントのみで構成する（外部フォントを読み込まないためのスタック） */
   --egov-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans",
                     "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", Roboto, sans-serif;
+}
+
+/* キーボードで下の行へ移ったとき、固定したヘッダーの裏に隠れないようにする */
+html {
+  scroll-padding-top: 64px;
+}
+
+/* display を指定した要素でも hidden 属性で隠れるようにする */
+[hidden] {
+  display: none !important;
 }
 
 body {
@@ -37,12 +54,18 @@ body * {
   gap: 8px;
 }
 
-/* ヘッダー */
+/* ヘッダー。「機能の設定」を開いてスクロールしても上端に残す。
+   body の余白（12px）の分だけ外へ広げ、下を流れる中身が見出しの左右や上から透けないようにする */
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 6px;
+  margin: -12px -12px 0;
+  padding: 12px 12px 6px;
+  background-color: var(--md-sys-color-background);
   border-bottom: 1px solid var(--md-sys-color-outline);
 }
 
@@ -367,6 +390,304 @@ body.global-off .setting-card {
   border-color: rgba(0, 0, 0, 0.05);
 }
 
+/* ----- 機能の設定（折りたたみ） ----- */
+.settings-panel {
+  border-bottom: 1px solid var(--md-sys-color-outline);
+  padding-bottom: 4px;
+}
+
+.settings-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--md-sys-color-text-muted);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.settings-summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-summary:hover {
+  color: var(--md-sys-color-primary);
+  background-color: var(--md-comp-tint);
+}
+
+.settings-summary svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.settings-summary-note {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-summary .chevron {
+  margin-left: auto;
+  transition: transform 0.2s;
+}
+
+.settings-panel[open] .settings-summary .chevron {
+  transform: rotate(180deg);
+}
+
+.settings-panel[open] .settings-summary-note {
+  visibility: hidden;
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* ----- お気に入りの絞り込み ----- */
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  background-color: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 10px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.search-box:focus-within {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: 0 0 0 3px var(--md-comp-tint-strong);
+}
+
+.search-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--md-sys-color-text-muted);
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--md-sys-color-text-main);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.search-input::placeholder {
+  color: var(--md-sys-color-text-muted);
+  font-size: 11px;
+}
+
+/* 入力した語で条例Webアーカイブを検索するボタン */
+.site-search-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px dashed var(--md-sys-color-outline-hover);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.site-search-btn:hover {
+  background-color: var(--md-comp-tint);
+}
+
+.site-search-btn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.site-search-label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* お気に入りを保存できなかったとき等のお知らせ */
+.popup-notice {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--md-comp-danger);
+  background-color: var(--md-comp-danger-bg);
+  border-radius: 8px;
+}
+
+/* ----- 開いている例規・お気に入りの一覧 ----- */
+.section-count {
+  font-weight: 600;
+}
+
+.law-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ポップアップの高さ（最大600px）を超えないよう、長い一覧は枠の中でスクロールする */
+.law-list--scroll {
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.law-list:empty {
+  display: none;
+}
+
+.law-item {
+  display: flex;
+  align-items: stretch;
+  background-color: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 8px;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.law-item:hover,
+.law-item:focus-within {
+  background-color: var(--md-sys-color-surface-hover);
+  border-color: var(--md-sys-color-outline-hover);
+}
+
+/* 開いている例規は押しても開かないので、地の色で一覧と分ける */
+.law-item--current,
+.law-item--current:hover {
+  background-color: var(--md-comp-tint);
+  border-color: var(--md-comp-tint-strong);
+}
+
+.law-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 4px 6px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  border-radius: 8px 0 0 8px;
+}
+
+button.law-open {
+  cursor: pointer;
+}
+
+button.law-open[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.law-open:focus-visible,
+.fav-toggle:focus-visible,
+.site-search-btn:focus-visible,
+.settings-summary:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+
+.law-title {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--md-sys-color-text-main);
+  line-height: 1.4;
+  /* 長い題名は2行までで切る */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+button.law-open:hover .law-title {
+  color: var(--md-sys-color-primary);
+}
+
+.law-meta {
+  max-width: 100%;
+  font-size: 10px;
+  color: var(--md-sys-color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fav-toggle {
+  flex-shrink: 0;
+  width: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-text-muted);
+  cursor: pointer;
+  border-radius: 0 8px 8px 0;
+}
+
+.fav-toggle svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  transition: fill 0.15s, color 0.15s;
+}
+
+.fav-toggle:hover,
+.fav-toggle.is-favorite {
+  color: var(--md-comp-star);
+}
+
+.fav-toggle.is-favorite svg {
+  fill: var(--md-comp-star);
+}
+
+.empty-note {
+  margin: 0;
+  padding: 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--md-sys-color-text-muted);
+  background-color: var(--md-sys-color-surface);
+  border: 1px dashed var(--md-sys-color-outline-hover);
+  border-radius: 8px;
+}
+
 /* ----- ダークモード対応 -----
  *
  * 配色は :root のカスタムプロパティに集約されているため、変数の差し替えで大半が切り替わる。
@@ -386,6 +707,12 @@ body.global-off .setting-card {
     --md-sys-color-outline-hover: #55595E;
     --md-sys-color-text-main: #E4E6E8;
     --md-sys-color-text-muted: #A3A8AD;
+
+    --md-comp-star: #f5c542;
+    --md-comp-danger: #f2b8b5;
+    --md-comp-danger-bg: rgba(242, 184, 181, 0.12);
+    --md-comp-tint: rgba(127, 198, 224, 0.10);
+    --md-comp-tint-strong: rgba(127, 198, 224, 0.22);
   }
 
   /* テーマカラーの微量オーバーレイは、明色テーマ用の濃度では暗い背景で沈むため引き上げる */
