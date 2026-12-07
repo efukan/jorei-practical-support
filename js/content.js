@@ -105,7 +105,7 @@ window.egovExt = window.egovExt || {};
    * 現在の settings の状態に合わせて、各機能の有効/無効化や初期化を制御する司令塔関数
    */
   function applySettings() {
-    ext.updateStatusBadge();
+    if (ext.renderReturnButton) ext.renderReturnButton();
 
     if (!ext.settings.global) {
       // 準備の途中（手番を返している間・定義語の抽出を待っている間）の handleDynamicContent を打ち切る。
@@ -265,7 +265,6 @@ window.egovExt = window.egovExt || {};
           if (ext.removeSidebarTOC) ext.removeSidebarTOC();
           if (ext.clearReturnStack) ext.clearReturnStack();
           if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
-          if (ext.updateStatusBadge) ext.updateStatusBadge();
         }
         return;
       }

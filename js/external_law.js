@@ -1024,7 +1024,7 @@ window.egovExt = window.egovExt || {};
     if (!element || !element.childNodes) return;
 
     // 自作UIや既存のリンクは除外
-    if (element.closest('.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container, a, select, button')) {
+    if (element.closest('.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container, a, select, button')) {
       return;
     }
 
@@ -1792,7 +1792,7 @@ window.egovExt = window.egovExt || {};
     if (!targetContainer) return;
 
     const leafBlocks = ext.collectLeafBlocks ? ext.collectLeafBlocks(targetContainer, {
-      excludedSelector: '.egov-ext-law-ref, .egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section'
+      excludedSelector: '.egov-ext-law-ref, .egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section'
     }) : [];
 
     // 条例文脈から初回公布番号と略称定義（「以下「法」という。」等）を学習

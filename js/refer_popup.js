@@ -161,7 +161,7 @@ window.egovExt = window.egovExt || {};
 
     while (walker.previousNode()) {
       const el = walker.currentNode;
-      if (el.closest && el.closest('.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section')) {
+      if (el.closest && el.closest('.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section')) {
         continue;
       }
       const text = el.textContent ? el.textContent.trim() : '';

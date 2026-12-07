@@ -21,14 +21,20 @@ window.egovExt = window.egovExt || {};
    * 並べる機能。key は ext.settings のキー。groupStart の前には細い仕切りを入れる
    * （表示を整える4つと、参照のつながりを見せる1つを分ける）。
    * secondary の付いたもの（と、その前の仕切り）は、画面の幅が足りないときに先に隠す
-   * @type {ReadonlyArray<{key: string, label: string, name: string, groupStart?: boolean, secondary?: boolean}>}
+   * desc はマウスを乗せたときの説明（何をするか）
+   * @type {ReadonlyArray<{key: string, label: string, name: string, desc: string, groupStart?: boolean, secondary?: boolean}>}
    */
   ext.QUICK_TOGGLE_ITEMS = Object.freeze([
-    { key: 'horizontal', label: '算用数字', name: '横書き表記変換（漢数字を算用数字に）' },
-    { key: 'dim', label: '括弧', name: '括弧書きの薄字化' },
-    { key: 'conjunction', label: '接続詞', name: '接続詞の色分け' },
-    { key: 'definition', label: '定義語', name: '定義語の下線とホバー辞書' },
-    { key: 'backref', label: '参照元', name: '参照元の逆引き（条・項・号の左の「↩」）', groupStart: true, secondary: true, requires: 'popup' }
+    { key: 'horizontal', label: '算用数字', name: '横書き表記変換（漢数字を算用数字に）',
+      desc: '漢数字を算用数字にして横書きで読みやすくします（第十二条 → 第１２条）' },
+    { key: 'dim', label: '括弧', name: '括弧書きの薄字化',
+      desc: '括弧書きを薄い字にして、本筋の文を追いやすくします。入れ子の括弧は色分けします' },
+    { key: 'conjunction', label: '接続詞', name: '接続詞の色分け',
+      desc: '「及び・並びに」「又は・若しくは」を段階ごとに色分けし、文の切れ目を見やすくします' },
+    { key: 'definition', label: '定義語', name: '定義語の下線とホバー辞書',
+      desc: 'この例規で定義された語に点線を引きます。マウスを乗せると意味が出ます' },
+    { key: 'backref', label: '参照元', name: '参照元の逆引き（条・項・号の左の「↩」）', groupStart: true, secondary: true, requires: 'popup',
+      desc: 'その条・項・号を参照している箇所の数を行の左に「↩3」と出します。押すと参照元の一覧が出ます' }
   ]);
 
   /**
@@ -67,12 +73,13 @@ window.egovExt = window.egovExt || {};
       btn.classList.toggle('is-on', on && !reason);
       btn.classList.toggle('is-unavailable', !!reason);
       btn.setAttribute('aria-pressed', on && !reason ? 'true' : 'false');
+      const desc = item ? `${item.name}\n${item.desc}` : '';
       if (reason) {
         btn.setAttribute('aria-disabled', 'true');
-        btn.title = `${item ? item.name : ''}：${reason}`;
+        ext.setHint(btn, `${desc}\n${reason}`);
       } else {
         btn.removeAttribute('aria-disabled');
-        btn.title = `${item ? item.name : ''}：${on ? 'オン（押すとオフ）' : 'オフ（押すとオン）'}`;
+        ext.setHint(btn, `${desc}\nいまは${on ? 'オン（押すとオフ）' : 'オフ（押すとオン）'}`);
       }
     });
   }
@@ -113,7 +120,7 @@ window.egovExt = window.egovExt || {};
     e.stopPropagation();
     const key = e.currentTarget.dataset.key;
     if (!key) return;
-    // 使えないとき（参照条文ポップがオフのときの「参照元」）は切り替えない。理由はボタンの title に出している
+    // 使えないとき（参照条文ポップがオフのときの「参照元」）は切り替えない。理由はボタンの説明（ext.setHint）に出している
     if (e.currentTarget.getAttribute('aria-disabled') === 'true') return;
     toggleQueue = toggleQueue.then(() => applyToggle(key), () => applyToggle(key));
   }

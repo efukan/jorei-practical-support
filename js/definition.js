@@ -634,7 +634,7 @@ window.egovExt = window.egovExt || {};
   }
 
   /** 定義語の抽出・塗りで対象外にする自作UI。 */
-  const DEFINITION_UI_EXCLUDE = '.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container';
+  const DEFINITION_UI_EXCLUDE = '.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container';
 
   /** 本文全体の定義語の抽出を始めた回数（extractDefinitionsAsync） */
   let extractGeneration = 0;
@@ -880,7 +880,6 @@ window.egovExt = window.egovExt || {};
     if (!targetContainer) {
       ext.cancelTask('definitionHighlight');
     }
-    ext.updateStatusBadge(ext.definitionMap.size);
     if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
     if (ext.definitionMap.size === 0) {
       return;
@@ -1039,7 +1038,6 @@ window.egovExt = window.egovExt || {};
     ext.removeDefinitionMarks();
     if (ext.definitionHoverIntent) ext.definitionHoverIntent.cancel();
     else if (ext.definitionTooltipEl) ext.hidePopup(ext.definitionTooltipEl);
-    ext.updateStatusBadge(0);
     document.body.classList.remove('egov-ext-sidebar-open');
     if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
   };
@@ -1077,7 +1075,6 @@ window.egovExt = window.egovExt || {};
     // 遅延表示タイマーが走っている可能性があるため、cancel経由で確実に停止させる
     if (ext.definitionHoverIntent) ext.definitionHoverIntent.cancel();
     else ext.hidePopup(ext.definitionTooltipEl);
-    ext.updateStatusBadge(0);
     document.body.classList.remove('egov-ext-sidebar-open');
     if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
   };
@@ -1260,6 +1257,9 @@ window.egovExt = window.egovExt || {};
     const parentCandidate = ext.settings.global && ext.settings.definition && ext.findParentOrdinance ? ext.findParentOrdinance() : null;
     const isEnabled = ext.settings.global && ext.settings.definition && ext.definitionMap && (ext.definitionMap.size > 0 || !!parentCandidate);
 
+    // 右下の「元の位置へ戻る」ボタンは、このボタンが出ているときはその上に置く（css の 3.）
+    document.body.classList.toggle('egov-ext-has-definition-btn', !!isEnabled);
+
     if (!isEnabled) {
       if (btn) btn.style.display = 'none';
       if (sidebar) sidebar.classList.remove('open');
@@ -1270,7 +1270,7 @@ window.egovExt = window.egovExt || {};
     if (!btn) {
       btn = document.createElement('button');
       btn.className = 'egov-ext-definition-sidebar-btn';
-      btn.title = '定義語一覧を開く';
+      btn.setAttribute('aria-label', '定義語一覧を開く');
       btn.innerHTML = `
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -1293,6 +1293,7 @@ window.egovExt = window.egovExt || {};
     if (countBadge) {
       countBadge.textContent = ext.definitionMap.size;
     }
+    ext.setHint(btn, `定義語一覧を開きます（${ext.definitionMap.size}語）\nこの例規で定義された語と意味を一覧で見て、定義している条へ移動できます`);
 
     // サイドパネルの生成
     if (!sidebar) {

@@ -632,7 +632,7 @@ window.egovExt = window.egovExt || {};
   function processBlock(block) {
     const index = ext.localRefState.index;
     if (!index || !block || !block.isConnected) return;
-    if (block.closest('.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container')) return;
+    if (block.closest('.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container')) return;
     // 読替表のセル内の字句は他規定または置換字句の引用であり、この例規の参照ではない
     if (ext.isInReadingReplacementTable && ext.isInReadingReplacementTable(block)) return;
 
@@ -975,7 +975,7 @@ window.egovExt = window.egovExt || {};
   /* 有効化・無効化                                                      */
   /* ------------------------------------------------------------------ */
 
-  const UI_EXCLUDE = '.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container';
+  const UI_EXCLUDE = '.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container';
 
   /**
    * 例規内参照の検出を有効化する。

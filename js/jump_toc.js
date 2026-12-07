@@ -200,7 +200,7 @@ window.egovExt = window.egovExt || {};
       if (seenElements.has(el)) continue;
 
       // 自作UIやスクロール要素は除外
-      if (el.closest('.egov-ext-popup, #egov-ext-status-badge, .egov-ext-definition-sidebar, #egov-ext-toc-section')) {
+      if (el.closest('.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section')) {
         continue;
       }
 
@@ -585,33 +585,6 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
-   * 前後の条文へ移動する
-   * @param {number} delta - -1（前条）または +1（次条）
-   */
-  ext.stepArticle = function(delta) {
-    if (!ext.jumpState.articles.length) return;
-
-    let currentIndex = -1;
-    if (ext.jumpState.currentKey) {
-      currentIndex = ext.jumpState.articles.findIndex(a => a.key === ext.jumpState.currentKey);
-    }
-
-    let targetIndex = 0;
-    if (currentIndex === -1) {
-      targetIndex = delta > 0 ? 0 : ext.jumpState.articles.length - 1;
-    } else {
-      targetIndex = currentIndex + delta;
-      if (targetIndex < 0) targetIndex = 0;
-      if (targetIndex >= ext.jumpState.articles.length) targetIndex = ext.jumpState.articles.length - 1;
-    }
-
-    const targetArticle = ext.jumpState.articles[targetIndex];
-    if (targetArticle) {
-      ext.jumpToArticle(targetArticle.key);
-    }
-  };
-
-  /**
    * 目次項目のアクティブ状態を更新する
    * @param {string} key 
    */
@@ -676,18 +649,14 @@ window.egovExt = window.egovExt || {};
 
     container.innerHTML = 
       '<div class="egov-ext-jump-box">' +
-        '<span class="egov-ext-jump-icon" title="条番号で素早く移動">' +
+        '<span class="egov-ext-jump-icon" aria-hidden="true">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
             '<circle cx="11" cy="11" r="8"/>' +
             '<line x1="21" y1="21" x2="16.65" y2="16.65"/>' +
           '</svg>' +
         '</span>' +
-        '<input type="text" id="egov-ext-jump-input" class="egov-ext-jump-input" placeholder="条番号 (例: 12)" title="条番号で移動（ショートカット: J・/・Ctrl+K・⌘K）" autocomplete="off" spellcheck="false" />' +
+        '<input type="text" id="egov-ext-jump-input" class="egov-ext-jump-input" placeholder="条番号 (例: 12)" aria-label="条番号で移動" autocomplete="off" spellcheck="false" />' +
         '<button type="button" id="egov-ext-jump-btn" class="egov-ext-jump-btn">移動</button>' +
-        '<div class="egov-ext-jump-nav-btns">' +
-          '<button type="button" id="egov-ext-jump-prev" class="egov-ext-jump-nav-btn" title="前の条文へ (Shift+P)">◀</button>' +
-          '<button type="button" id="egov-ext-jump-next" class="egov-ext-jump-nav-btn" title="次の条文へ (Shift+N)">▶</button>' +
-        '</div>' +
       '</div>';
 
     // 挿入位置: 右上の「例規集一覧」のすぐ左（navbar-endの先頭。表示の切り替えボタンがあればその右隣）
@@ -708,8 +677,8 @@ window.egovExt = window.egovExt || {};
 
     const input = document.getElementById('egov-ext-jump-input');
     const btn = document.getElementById('egov-ext-jump-btn');
-    const prevBtn = document.getElementById('egov-ext-jump-prev');
-    const nextBtn = document.getElementById('egov-ext-jump-next');
+    ext.setHint(input, '条番号を入れて Enter で、その条へ移動します（例: 12、5の2、附則、別表）\nキーボードの J・/・Ctrl+K（Mac は ⌘K）でここに入れます');
+    ext.setHint(btn, '入れた条番号の条へ移動します');
 
     const doJump = () => {
       if (input && input.value.trim()) {
@@ -730,8 +699,6 @@ window.egovExt = window.egovExt || {};
         }
       });
     }
-    if (prevBtn) prevBtn.addEventListener('click', () => ext.stepArticle(-1));
-    if (nextBtn) nextBtn.addEventListener('click', () => ext.stepArticle(1));
 
     // ショートカットキー（J・/ で入力欄へ。Ctrl+K・⌘K、従来の Ctrl+J・⌘J も。
     // 「/」「Ctrl+K」は e-Gov法令ひもときと同じ。ほかの入力欄で文字を打っているときは横取りしない）
@@ -1191,27 +1158,20 @@ window.egovExt = window.egovExt || {};
   }
 
   /**
-   * 右下の状態バッジ（「ひもとき稼働中」）の中の「戻る」ボタンを、控えた位置に合わせて出す・消す。
-   * バッジは表示のたびに作り直されるので、`ext.updateStatusBadge` からも呼ばれる。
+   * 右下の「↩ 第５条へ戻る」ボタンを、控えた位置に合わせて出す・消す。
+   * 戻り先が無いときは何も出さない（以前の「ひもとき稼働中」の状態バッジは 2026-12-07 に廃止）。
    */
   function renderReturnButton() {
     let box = document.getElementById('egov-ext-return');
     if (!returnStack.length || !ext.settings || !ext.settings.global) {
-      if (box) box.remove();
+      if (box) {
+        box.remove();
+        if (ext.checkAndRemoveHeaderContainer) ext.checkAndRemoveHeaderContainer();
+      }
       return;
-    }
-    const badge = document.getElementById('egov-ext-status-badge');
-    if (!badge) {
-      // バッジを作ればその中でこの関数がもう一度呼ばれる
-      if (ext.updateStatusBadge) ext.updateStatusBadge();
-      return;
-    }
-    if (box && box.parentNode !== badge) {
-      box.remove();
-      box = null;
     }
     if (!box) {
-      box = document.createElement('span');
+      box = document.createElement('div');
       box.id = 'egov-ext-return';
       box.className = 'egov-ext-return';
       box.setAttribute('role', 'group');
@@ -1229,8 +1189,8 @@ window.egovExt = window.egovExt || {};
       close.type = 'button';
       close.className = 'egov-ext-return-close';
       close.textContent = '×';
-      close.title = '戻り先を消す';
       close.setAttribute('aria-label', '戻り先を消す');
+      ext.setHint(close, '戻り先を消します（このボタンも消えます）');
       close.addEventListener('click', (e) => {
         e.preventDefault();
         ext.clearReturnStack();
@@ -1238,13 +1198,14 @@ window.egovExt = window.egovExt || {};
 
       box.appendChild(back);
       box.appendChild(close);
-      badge.appendChild(box);
+      ext.getOrCreateHeaderContainer().appendChild(box);
     }
     const entry = returnStack[returnStack.length - 1];
     const back = box.querySelector('.egov-ext-return-btn');
     const where = entry.label ? `${entry.label}へ戻る` : '元の位置へ戻る';
     back.textContent = `↩ ${where}`;
-    back.title = returnStack.length > 1 ? `${where}（ほかに ${returnStack.length - 1} か所）` : where;
+    const more = returnStack.length > 1 ? `\nその前の戻り先もあと ${returnStack.length - 1} か所あります` : '';
+    ext.setHint(back, `${entry.label ? `移動する前に読んでいた${entry.label}` : '移動する前に読んでいた位置'}へ戻ります${more}`);
   }
   ext.renderReturnButton = renderReturnButton;
 

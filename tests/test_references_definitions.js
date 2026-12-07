@@ -152,7 +152,7 @@ async function setupFullPage(bodyHtml, options = {}) {
       // 拡張機能自作UI内の要素は除外
       if (el.closest && (
         el.closest('.egov-ext-header-container') ||
-        el.closest('#egov-ext-status-badge') ||
+        el.closest('#egov-ext-return') ||
         (!containerInPopup && el.closest('.egov-ext-popup'))
       )) {
         return false;
@@ -554,13 +554,15 @@ async function main() {
     const back = doc5.querySelector('#egov-ext-return .egov-ext-return-btn');
     assert(back, '戻るボタンが出る');
     assert(back.textContent.includes('第５条第１項へ戻る'), back.textContent);
-    assert(back.closest('#egov-ext-status-badge'), '右下の「ひもとき稼働中」の中に出す');
-    // バッジが作り直されても戻るボタンは残る
-    p5.ext.updateStatusBadge(0);
-    assert(doc5.querySelector('#egov-ext-status-badge #egov-ext-return'), 'バッジを作り直しても残る');
+    assert(back.closest('#egov-ext-header-container'), '右下の入れ物の中に出す');
+    assert(!doc5.getElementById('egov-ext-status-badge'), '「ひもとき稼働中」の状態バッジは出さない');
+    // 設定の反映等で呼び直されても戻るボタンは1つだけ残る
+    p5.ext.renderReturnButton();
+    assert.strictEqual(doc5.querySelectorAll('#egov-ext-return').length, 1, '呼び直しても1つだけ');
     back.ownerDocument.querySelector('#egov-ext-return .egov-ext-return-btn').click();
     assert(scrolledBy && typeof scrolledBy.top === 'number', '控えた行へ戻る');
     assert(!doc5.getElementById('egov-ext-return'), '戻り先が無くなればボタンを消す');
+    assert(!doc5.getElementById('egov-ext-header-container'), '空になった右下の入れ物も消す');
     delete doc5.elementFromPoint;
   });
 
@@ -908,7 +910,20 @@ async function main() {
     assert(brBtn.classList.contains('is-unavailable'));
     assert.strictEqual(brBtn.getAttribute('aria-disabled'), 'true');
     assert.strictEqual(brBtn.getAttribute('aria-pressed'), 'false');
-    assert(brBtn.title.includes('参照条文ポップ'), '理由を title に出す');
+    assert(brBtn.getAttribute('data-egov-hint').includes('参照条文ポップ'), '理由をボタンの説明に出す');
+    assert(!brBtn.hasAttribute('title'), 'ブラウザ標準の説明（title）とは二重に出さない');
+    // マウスを乗せると少し待って説明の札が出て、離すと消える
+    const dimHintBtn = q.doc.querySelector('.egov-ext-quick-btn[data-key="dim"]');
+    assert(dimHintBtn.getAttribute('data-egov-hint').includes('括弧書きを薄い字に'), '何をするボタンかを書く');
+    dimHintBtn.dispatchEvent(new q.w.MouseEvent('mouseover', { bubbles: true }));
+    assert(!q.doc.querySelector('#egov-ext-hint.is-visible'), 'すぐには出さない');
+    await new Promise(r => setTimeout(r, 400));
+    const tip = q.doc.querySelector('#egov-ext-hint.is-visible');
+    assert(tip && tip.textContent.includes('括弧書きを薄い字に'), '少し待つと説明が出る');
+    assert.strictEqual(dimHintBtn.getAttribute('aria-describedby'), 'egov-ext-hint', '支援技術にも説明を伝える');
+    dimHintBtn.dispatchEvent(new q.w.MouseEvent('mouseout', { bubbles: true, relatedTarget: q.doc.body }));
+    assert(!q.doc.querySelector('#egov-ext-hint.is-visible'), '離すと消える');
+    assert(!dimHintBtn.hasAttribute('aria-describedby'));
     saved = null;
     brBtn.click();
     await new Promise(r => setTimeout(r, 30));

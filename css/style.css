@@ -252,11 +252,12 @@ body.egov-ext-dim-active a.egov-ext-dimmed-text {
   background-color: rgba(109, 40, 217, 0.08) !important;
 }
 
-/* ----- 3. ヘッダーコンテナ (Header Container for Status Badge) ----- */
+/* ----- 3. 右下の入れ物 (「元の位置へ戻る」ボタン用) -----
+   右下の角は定義語一覧のボタン（丸、48px）。それが出ているときは、その上に置く */
 .egov-ext-header-container {
   position: fixed !important;
-  bottom: 20px !important; 
-  right: 20px !important; 
+  bottom: 24px !important;
+  right: 24px !important;
   z-index: 2147483647 !important; /* 最前面へ */
   display: flex !important;
   align-items: center !important;
@@ -264,26 +265,49 @@ body.egov-ext-dim-active a.egov-ext-dimmed-text {
   pointer-events: none !important;
 }
 
-/* ----- 3b. ステータスバッジ (Status Badge) ----- */
-.egov-ext-status-badge {
-  background: var(--md-sys-color-primary, #195872) !important;
-  background-color: var(--md-sys-color-primary, #195872) !important;
-  opacity: 0.95 !important;
-  color: white !important;
-  padding: 4px 12px !important;
-  border-radius: 16px !important;
-  font-size: 12px !important;
-  font-weight: bold !important;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
-  pointer-events: auto !important;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.2) !important;
-  backdrop-filter: blur(4px) !important;
-  -webkit-backdrop-filter: blur(4px) !important;
-  display: flex !important;
-  align-items: center !important;
-  gap: 6px !important;
-  height: 28px !important; /* 条文ジャンプ検索ボックスと同じ高さに揃える */
+/* ----- 3c. ボタンの説明（utils.js の ext.setHint） -----
+   拡張機能が置いたボタンにマウスを乗せると、約0.35秒で出す短い説明。
+   本文の吹き出し（白地）と見分けがつくよう、暗い地の小さな札にする */
+.egov-ext-hint {
+  position: fixed !important;
+  z-index: 2147483647 !important;
+  top: 0;
+  left: 0;
+  max-width: 360px !important;
   box-sizing: border-box !important;
+  padding: 7px 11px !important;
+  border-radius: 6px !important;
+  background: rgba(32, 42, 48, 0.94) !important;
+  color: #ffffff !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif !important;
+  font-size: 12px !important;
+  font-weight: normal !important;
+  line-height: 1.55 !important;
+  letter-spacing: normal !important;
+  text-align: left !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22) !important;
+  pointer-events: none !important;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease, visibility 0s linear 0.12s;
+}
+
+.egov-ext-hint__head {
+  font-weight: bold !important;
+}
+
+.egov-ext-hint__head + .egov-ext-hint__line {
+  margin-top: 2px !important;
+}
+
+.egov-ext-hint.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.12s ease;
+}
+
+@media print {
+  .egov-ext-hint { display: none !important; }
 }
 
 /* ----- 4. 定義語ホバー辞書＆ハイライト (Defined Terms Highlight & Tooltip) ----- */
@@ -473,7 +497,7 @@ body[data-highlight-control="none"] span[style*="background-color: rgb(255, 255,
   body.egov-ext-print-layout .reiki-detail .columns .column.meta, 
   body.egov-ext-print-layout apfooter, 
   body.egov-ext-print-layout footer,
-  body.egov-ext-print-layout #egov-ext-status-badge,
+  body.egov-ext-print-layout #egov-ext-return,
   body.egov-ext-print-layout .egov-ext-definition-sidebar-btn,
   body.egov-ext-print-layout .egov-ext-definition-sidebar,
   body.egov-ext-print-layout #egov-ext-jump-container,
@@ -541,7 +565,7 @@ body.egov-ext-print-layout #content.column {
 .egov-ext-definition-sidebar-btn {
   position: fixed;
   right: 24px;
-  bottom: 80px; /* ステータスバッジの上部 */
+  bottom: 24px; /* 右下の角。「元の位置へ戻る」ボタンはこの上に出す */
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -758,13 +782,17 @@ body.egov-ext-print-layout #content.column {
   animation: egovExtFlash 2s ease-out !important;
 }
 
-/* サイドパネル展開時、右下の邪魔なステータスバッジとフローティングボタンを非表示にする */
-body.egov-ext-sidebar-open #egov-ext-status-badge,
+/* サイドパネル展開時、右下の「元の位置へ戻る」ボタンとフローティングボタンを非表示にする */
+body.egov-ext-sidebar-open #egov-ext-return,
 body.egov-ext-sidebar-open .egov-ext-definition-sidebar-btn {
   opacity: 0 !important;
   pointer-events: none !important;
   transform: scale(0.9) !important;
   transition: opacity 0.2s ease, transform 0.2s ease !important;
+}
+
+body.egov-ext-has-definition-btn .egov-ext-header-container {
+  bottom: 84px !important; /* 定義語一覧のボタン（下から24px・高さ48px）の上に12px空ける */
 }
 
 /* ----- 8. 正しい字下げレイアウト (Ordinance Formatting Indentation) -----
@@ -922,31 +950,6 @@ body.egov-ext-dim-active .egov-ext-dimmed-text .egov-conjunction-or-minor {
 
 .egov-ext-jump-btn:hover {
   background-color: #124357;
-}
-
-.egov-ext-jump-nav-btns {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 6px;
-  border-left: 1px solid #dadce0;
-  padding-left: 6px;
-}
-
-.egov-ext-jump-nav-btn {
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  color: #5f6368;
-  font-size: 11px;
-  padding: 3px 6px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.egov-ext-jump-nav-btn:hover {
-  background-color: #e8eaed;
-  color: #195872;
 }
 
 /* 着地条文のフラッシュハイライトアニメーション */
@@ -1452,18 +1455,27 @@ a.egov-ext-law-doc-link:focus {
   flex-shrink: 0;
 }
 
-/* 元の位置へ戻るボタン（右下の状態バッジ「ひもとき稼働中」の中に、縦線で区切って並べる） */
-.egov-ext-status-badge .egov-ext-return {
+/* 元の位置へ戻るボタン（右下に、戻り先があるときだけ小さな札で出す。
+   以前は「ひもとき稼働中」の状態バッジの中に並べていたが、バッジは 2026-12-07 に廃止） */
+.egov-ext-return {
+  background: var(--md-sys-color-primary, #195872) !important;
+  opacity: 0.95 !important;
+  color: #ffffff !important;
+  padding: 4px 10px 4px 12px !important;
+  border-radius: 16px !important;
+  font-size: 12px !important;
+  font-weight: bold !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  pointer-events: auto !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2) !important;
   display: inline-flex !important;
   align-items: center !important;
   gap: 2px !important;
-  margin-left: 4px !important;
-  padding-left: 8px !important;
-  border-left: 1px solid rgba(255, 255, 255, 0.45) !important;
-  height: 14px !important;
+  height: 28px !important;
+  box-sizing: border-box !important;
 }
 
-.egov-ext-status-badge .egov-ext-return button {
+.egov-ext-return button {
   all: unset;
   color: #ffffff !important;
   font: inherit !important;
@@ -1473,25 +1485,28 @@ a.egov-ext-law-doc-link:focus {
   border-radius: 4px !important;
 }
 
-.egov-ext-status-badge .egov-ext-return-btn {
+.egov-ext-return-btn {
   padding: 0 2px !important;
 }
 
-.egov-ext-status-badge .egov-ext-return-close {
-  padding: 0 2px 0 4px !important;
+.egov-ext-return-close {
+  padding: 0 2px 0 6px !important;
+  margin-left: 2px !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.45) !important;
+  border-radius: 0 !important;
   opacity: 0.75 !important;
 }
 
-.egov-ext-status-badge .egov-ext-return-btn:hover {
+.egov-ext-return-btn:hover {
   text-decoration: underline !important;
   text-underline-offset: 2px !important;
 }
 
-.egov-ext-status-badge .egov-ext-return-close:hover {
+.egov-ext-return-close:hover {
   opacity: 1 !important;
 }
 
-.egov-ext-status-badge .egov-ext-return button:focus-visible {
+.egov-ext-return button:focus-visible {
   outline: 2px solid #ffffff !important;
   outline-offset: 1px !important;
 }
@@ -2139,7 +2154,7 @@ body .egov-ext-related-reiki:focus-visible {
 
 /* ----- 26. 条文比較表の入口 (compare_entry.js) -----
    検索結果の「比較」のチェック欄、本文の題名の下のボタン、画面の左下の欄。
-   右下の状態バッジと重ならないよう、欄は左下に置く。 */
+   右下の「元の位置へ戻る」ボタン・定義語一覧のボタンと重ならないよう、欄は左下に置く。 */
 .egov-ext-compare-check {
   display: inline-flex;
   align-items: center;

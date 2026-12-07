@@ -876,7 +876,7 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
-   * ヘッダーコンテナ（ステータスバッジと条文ジャンプ検索ボックスを格納する親要素）を取得または作成する関数
+   * 右下に出す自作UI（「元の位置へ戻る」ボタン）の入れ物を取得または作成する関数
    * @returns {HTMLElement} ヘッダーのコンテナDIV要素
    */
   ext.getOrCreateHeaderContainer = function() {
@@ -900,48 +900,144 @@ window.egovExt = window.egovExt || {};
     }
   };
 
-  /**
-   * 拡張機能の稼働状況を画面の右上のヘッダーエリアにバッジとして視覚表示する関数
-   * @param {number|null} [termsCount=null] - 登録された定義語の件数
-   */
-  ext.updateStatusBadge = function(termsCount = null) {
-    const existing = document.getElementById('egov-ext-status-badge');
-    if (existing) {
-      existing.remove();
+  /* ---------------------------------------------------------------------------
+   * ボタンの説明（マウスを乗せたときの短い説明）
+   *
+   * 拡張機能が置いたボタン（切り替えボタン・条文ジャンプ・定義語一覧・戻る・条文比較）に、
+   * 何をするボタンかを出す。ブラウザ標準の title は出るまで約1秒かかり気づかれにくいので、
+   * title は使わず data-egov-hint に持たせ、約0.35秒で吹き出しと同じ色合いの札を出す。
+   * 改行（\n）で2行目に今の状態などを書ける。
+   * ------------------------------------------------------------------------- */
+  const HINT_ID = 'egov-ext-hint';
+  const HINT_DELAY_MS = 350;
+  const hintState = { installed: false, anchor: null, pending: null, timer: null };
+
+  function hintAnchorOf(target) {
+    return target && target.closest ? target.closest('[data-egov-hint]') : null;
+  }
+
+  function positionHint(tip, anchor) {
+    const r = anchor.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const gap = 8;
+    // 前に出した位置のままだと、右端で狭められた幅を測ってしまうので、左上に置いてから測る
+    tip.style.left = '0px';
+    tip.style.top = '0px';
+    const tw = tip.offsetWidth;
+    const th = tip.offsetHeight;
+    // 画面の上半分のボタン（ヘッダー等）は下に、下半分のボタン（右下に浮いているボタン等）は上に出す
+    const below = r.bottom + gap;
+    const above = r.top - gap - th;
+    const preferAbove = r.top + r.height / 2 > vh / 2;
+    let top = preferAbove ? above : below;
+    if (top < gap) top = below;
+    else if (top + th > vh - gap) top = above;
+    let left = r.left + r.width / 2 - tw / 2;
+    left = Math.max(gap, Math.min(left, vw - gap - tw));
+    tip.style.top = `${Math.round(top)}px`;
+    tip.style.left = `${Math.round(left)}px`;
+  }
+
+  function showHint(anchor) {
+    const text = anchor.getAttribute('data-egov-hint');
+    if (!text || !anchor.isConnected) return;
+    let tip = document.getElementById(HINT_ID);
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = HINT_ID;
+      tip.className = 'egov-ext-hint';
+      tip.setAttribute('role', 'tooltip');
+      document.body.appendChild(tip);
     }
-    
-    if (!ext.settings.global) {
-      ext.checkAndRemoveHeaderContainer();
+    // 1行目は見出し（太字）、2行目からは説明
+    tip.textContent = '';
+    text.split('\n').forEach((line, i) => {
+      const row = document.createElement('div');
+      row.className = i === 0 ? 'egov-ext-hint__head' : 'egov-ext-hint__line';
+      row.textContent = line;
+      tip.appendChild(row);
+    });
+    tip.classList.add('is-visible');
+    positionHint(tip, anchor);
+    hintState.anchor = anchor;
+    anchor.setAttribute('aria-describedby', HINT_ID);
+  }
+
+  function hideHint() {
+    clearTimeout(hintState.timer);
+    hintState.timer = null;
+    hintState.pending = null;
+    const tip = document.getElementById(HINT_ID);
+    if (tip) tip.classList.remove('is-visible');
+    if (hintState.anchor && hintState.anchor.getAttribute('aria-describedby') === HINT_ID) {
+      hintState.anchor.removeAttribute('aria-describedby');
+    }
+    hintState.anchor = null;
+  }
+  ext.hideHint = hideHint;
+
+  function scheduleHint(anchor, delay) {
+    clearTimeout(hintState.timer);
+    hintState.pending = anchor;
+    hintState.timer = setTimeout(() => {
+      hintState.timer = null;
+      hintState.pending = null;
+      showHint(anchor);
+    }, delay);
+  }
+
+  function installHintListeners() {
+    if (hintState.installed) return;
+    hintState.installed = true;
+    document.addEventListener('mouseover', (e) => {
+      const anchor = hintAnchorOf(e.target);
+      // 同じボタンの中（文字・点）を動いているだけなら、出したまま・待ったまま
+      if (anchor === (hintState.anchor || hintState.pending)) return;
+      hideHint();
+      if (anchor) scheduleHint(anchor, HINT_DELAY_MS);
+    }, true);
+    document.addEventListener('mouseout', (e) => {
+      const anchor = hintAnchorOf(e.target);
+      if (!anchor) return;
+      // 同じボタンの中（文字・点）へ移っただけなら出したまま
+      if (e.relatedTarget && anchor.contains(e.relatedTarget)) return;
+      hideHint();
+    }, true);
+    // キーボードで止まったときも出す（入力欄は打っている字を隠さないよう出さない）
+    document.addEventListener('focusin', (e) => {
+      const anchor = hintAnchorOf(e.target);
+      if (!anchor || /^(INPUT|TEXTAREA|SELECT)$/.test(anchor.tagName)) return;
+      let visible = true;
+      try { visible = anchor.matches(':focus-visible'); } catch (err) { /* 古い環境 */ }
+      if (visible) scheduleHint(anchor, 0);
+    }, true);
+    document.addEventListener('focusout', (e) => {
+      if (hintAnchorOf(e.target) === hintState.anchor) hideHint();
+    }, true);
+    document.addEventListener('mousedown', hideHint, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideHint(); }, true);
+    window.addEventListener('scroll', hideHint, true);
+    window.addEventListener('blur', hideHint);
+  }
+
+  /**
+   * 要素にボタンの説明を付ける（変わったときに呼び直してよい）。
+   * ブラウザ標準の説明と二重に出ないよう、title は外す。
+   * @param {HTMLElement} el
+   * @param {string} text - 説明。改行（\n）で行を分ける。空なら説明を外す
+   */
+  ext.setHint = function(el, text) {
+    if (!el) return;
+    el.removeAttribute('title');
+    if (!text) {
+      el.removeAttribute('data-egov-hint');
+      if (hintState.anchor === el) hideHint();
       return;
     }
-
-    const isLawPage = ext.checkIfLawPage();
-    
-    const badge = document.createElement('div');
-    badge.id = 'egov-ext-status-badge';
-    badge.className = 'egov-ext-status-badge';
-    
-    const dot = document.createElement('span');
-    dot.style.width = '8px';
-    dot.style.height = '8px';
-    dot.style.borderRadius = '50%';
-    dot.style.background = isLawPage ? '#4caf50' : '#ff9800'; // 法令ページは緑、その他はオレンジ
-    dot.style.display = 'inline-block';
-    
-    badge.appendChild(dot);
-    
-    let label = isLawPage ? 'ひもとき稼働中' : 'ひもとき有効';
-    badge.appendChild(document.createTextNode(label));
-    
-    const headerContainer = ext.getOrCreateHeaderContainer();
-    if (headerContainer.firstChild) {
-      headerContainer.insertBefore(badge, headerContainer.firstChild);
-    } else {
-      headerContainer.appendChild(badge);
-    }
-
-    // 吹き出し等から移動した後の「↩ 第５条へ戻る」はこのバッジの中に出す
-    if (ext.renderReturnButton) ext.renderReturnButton();
+    if (el.getAttribute('data-egov-hint') !== text) el.setAttribute('data-egov-hint', text);
+    if (hintState.anchor === el) showHint(el);
+    installHintListeners();
   };
 
   /* ---------------------------------------------------------------------------
@@ -1376,7 +1472,6 @@ window.egovExt = window.egovExt || {};
       // 拡張機能自作UI内の要素は除外
       if (el.closest && (
         el.closest('.egov-ext-header-container') ||
-        el.closest('#egov-ext-status-badge') ||
         (!containerInPopup && el.closest('.egov-ext-popup'))
       )) {
         return false;
@@ -1426,7 +1521,7 @@ window.egovExt = window.egovExt || {};
   const FLAG_EXCLUDED = 8;
 
   function collectLeafBlocksFast(container, candidateSelector, excludedSelector, isPartialTarget, titlebar, containerInPopup) {
-    const uiSelector = '.egov-ext-header-container, #egov-ext-status-badge' + (containerInPopup ? '' : ', .egov-ext-popup');
+    const uiSelector = '.egov-ext-header-container' + (containerInPopup ? '' : ', .egov-ext-popup');
     const sidebarSelector = '.sidebar, #sidebar, .toc';
 
     // 本文の器より上（器自身を含む）の判定は、器で1回だけ closest() で取る

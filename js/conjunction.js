@@ -115,7 +115,6 @@ window.egovExt = window.egovExt || {};
         if (node.parentNode.closest && (
           node.parentNode.closest('.egov-conjunction') ||
           node.parentNode.closest('.egov-ext-popup') ||
-          node.parentNode.closest('#egov-ext-status-badge') ||
           node.parentNode.closest('.egov-ext-header-container') ||
           node.parentNode.closest('.sidebar, #sidebar, .toc')
         )) {

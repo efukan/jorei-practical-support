@@ -135,7 +135,9 @@ window.egovExt = window.egovExt || {};
       if (box.checked !== checked) box.checked = checked;
       const disabled = !checked && full;
       if (box.disabled !== disabled) box.disabled = disabled;
-      label.title = disabled ? `比べられるのは${maxDocs()}件までです` : '条文比較表に加える';
+      ext.setHint(label, disabled ? `比べられるのは${maxDocs()}件までです` : (checked
+        ? '条文比較表から外します'
+        : '条文比較表に加えます。2件以上選ぶと、画面の左下から条の見出しでそろえた表を開けます'));
     });
   }
 
@@ -199,7 +201,9 @@ window.egovExt = window.egovExt || {};
     if (add.textContent !== addText) add.textContent = addText;
     add.classList.toggle('is-added', added);
     add.disabled = full;
-    add.title = full ? `比べられるのは${maxDocs()}件までです` : (added ? '比較のかごから外す' : '条文比較表に加える（画面の左下から開けます）');
+    ext.setHint(add, full ? `比べられるのは${maxDocs()}件までです` : (added
+      ? '条文比較表から外します'
+      : '条文比較表に加えます。他の自治体の例規と2件以上選ぶと、画面の左下から条の見出しでそろえた表を開けます'));
 
     const names = ext.compare ? ext.compare.namesFromPlace(place) : [];
     const stem = ext.compare ? ext.compare.stripMunicipality(title, names) : title;
@@ -208,6 +212,7 @@ window.egovExt = window.egovExt || {};
     if (find.getAttribute('href') !== href) find.setAttribute('href', href);
     const findText = `他の自治体の「${stem}」を探す`;
     if (find.textContent !== findText) find.textContent = findText;
+    ext.setHint(find, `題名から自治体名を外した「${stem}」で検索し、新しいタブで開きます。検索結果の「比較」で条文比較表に加えられます`);
   }
 
   /* ------------------------------------------------------------------ */
@@ -242,17 +247,19 @@ window.egovExt = window.egovExt || {};
     toggle.setAttribute('aria-expanded', String(state.listOpen));
     toggle.textContent = `条文比較 ${state.basket.length}件 ${state.listOpen ? '▾' : '▴'}`;
     toggle.addEventListener('click', () => { state.listOpen = !state.listOpen; renderBar(); });
+    ext.setHint(toggle, state.listOpen ? '選んだ例規の一覧を閉じます' : '選んだ例規の一覧を開きます');
     const open = document.createElement('button');
     open.type = 'button';
     open.className = 'egov-ext-compare-bar-open';
     open.textContent = '比較表を開く';
     open.disabled = state.basket.length < 2;
-    open.title = state.basket.length < 2 ? 'もう1件以上選んでください' : '選んだ例規を条の見出しでそろえた表を新しいタブで開く';
+    ext.setHint(open, state.basket.length < 2 ? 'もう1件以上選ぶと開けます' : '選んだ例規を、条の見出しでそろえた表にして新しいタブで開きます。違う字は色で示します');
     open.addEventListener('click', openCompare);
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.className = 'egov-ext-compare-bar-clear';
     clear.textContent = '空にする';
+    ext.setHint(clear, '選んだ例規をすべて外します');
     clear.addEventListener('click', () => {
       state.basket = [];
       state.listOpen = false;
@@ -285,8 +292,8 @@ window.egovExt = window.egovExt || {};
         x.type = 'button';
         x.className = 'egov-ext-compare-bar-remove';
         x.textContent = '×';
-        x.title = '外す';
         x.setAttribute('aria-label', `${item.title}を外す`);
+        ext.setHint(x, 'この例規を条文比較表から外します');
         x.addEventListener('click', () => { removeFromBasket(item.id); refresh(); });
         li.appendChild(x);
         ul.appendChild(li);

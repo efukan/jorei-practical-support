@@ -1521,7 +1521,7 @@ async function runAllChecks() {
     return `条文数: ${ext.jumpState.articles.length}, ジャンプ確認 OK`;
   });
 
-  await check('mountJumpBar & stepArticle（ヘッダージャンプバーと前後ステップ移動）', () => {
+  await check('mountJumpBar（ヘッダージャンプバー）', () => {
     ext.mountJumpBar();
     const container = document.getElementById('egov-ext-jump-container');
     assert(container, 'ヘッダージャンプバーがマウントされている');
@@ -1532,9 +1532,8 @@ async function runAllChecks() {
     const input = document.getElementById('egov-ext-jump-input');
     assert(input, 'ジャンプ入力欄が存在する');
 
-    ext.stepArticle(-1);
-    assert.strictEqual(ext.jumpState.currentKey, '1', '前条（第1条）へステップ移動した');
-    return 'ジャンプバーマウント（navbar-end先頭配置） & ステップ移動 OK';
+    assert(!document.getElementById('egov-ext-jump-prev') && !document.getElementById('egov-ext-jump-next'), '前後の条へ移る ◀ ▶ は置かない（2026-12-07 に廃止）');
+    return 'ジャンプバーマウント（navbar-end先頭配置） OK';
   });
 
   await check('mountSidebarTOC & メタ情報アコーディオン（スマート目次と折りたたみ）', () => {

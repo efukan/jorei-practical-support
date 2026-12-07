@@ -302,7 +302,7 @@ async function main() {
 
   runTest('印刷メディアクエリと拡張機能UIの非表示ルール', () => {
     assert(styleCss.includes('@media print'), 'css/style.css に @media print が存在する');
-    assert(styleCss.includes('#egov-ext-status-badge'), 'ステータスバッジの印刷時非表示指定が存在する');
+    assert(styleCss.includes('#egov-ext-return'), '元の位置へ戻るボタンの印刷時非表示指定が存在する');
     assert(styleCss.includes('.egov-ext-definition-sidebar'), '定義語サイドバーの印刷時非表示指定が存在する');
     assert(styleCss.includes('display: none !important'), 'display: none !important が適用されている');
   });
