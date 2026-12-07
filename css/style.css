@@ -168,6 +168,7 @@ div[id^="h:"],
 .egov-ext-popup--reference { z-index: 9999; }
 .egov-ext-popup--law-preview { z-index: 9999; }
 .egov-ext-popup--related-reiki { z-index: 9999; }
+.egov-ext-popup--deleg { z-index: 9999; }
 .egov-ext-popup--definition { z-index: 10000; }
 
 /* OSの「視差効果を減らす」設定を尊重し、動きのある演出を無効化する */
@@ -1711,6 +1712,204 @@ a.egov-ext-related-reiki-link:focus {
   text-align: center;
 }
 
+
+/* ==========================================================================
+   9の2. 委任先の規則（「規則で定める」。delegation.js）
+   ========================================================================== */
+
+/*
+  文字色は変えずに薄い朱の地で示す。文字色を変えると「又は」「若しくは」の赤（接続詞の色分け）と紛れる。下線も付けない
+  （定義語＝点線・参照＝破線と区別する）。padding・margin・border は付けない（ルール16の5）
+*/
+:root {
+  --egov-deleg-color: #962f20;
+  --egov-deleg-bg: rgba(176, 64, 44, 0.12);
+  --egov-deleg-bg-hover: rgba(176, 64, 44, 0.22);
+}
+
+.egov-ext-deleg {
+  background-color: var(--egov-deleg-bg) !important;
+  border-radius: 3px;
+  cursor: pointer !important;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.egov-ext-deleg:hover {
+  background-color: var(--egov-deleg-bg-hover) !important;
+}
+
+body .egov-ext-deleg:focus-visible {
+  outline: 2px solid var(--egov-deleg-color) !important;
+  outline-offset: 1px;
+}
+
+/* 吹き出し・定義語一覧に写した行の印は押せない（本文の構造索引に無い）ので、地の色だけ薄く残す */
+.egov-ext-popup .egov-ext-deleg,
+.egov-ext-definition-sidebar .egov-ext-deleg {
+  cursor: inherit !important;
+}
+
+.egov-ext-popup--deleg {
+  max-width: 500px !important;
+  min-width: 320px !important;
+}
+
+.egov-ext-deleg-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: inherit;
+}
+
+.egov-ext-deleg-badge {
+  font-size: 10px;
+  font-weight: 700;
+  background-color: var(--egov-deleg-color);
+  color: #ffffff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.egov-ext-deleg-guess {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  color: #92400e;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.egov-ext-deleg-note {
+  font-size: 11.5px;
+  color: #4a5568;
+  padding: 6px 2px 2px;
+  line-height: 1.5;
+}
+
+/* 規則の中の受けの行（「条例第５条の規則で定める…は」）。行のぶら下げインデントを崩さないよう、
+   左の余白は box-shadow で描き、padding-left は上書きしない（.egov-ext-related-reiki-target-clause と同じ） */
+.egov-ext-deleg-target {
+  background-color: rgba(176, 64, 44, 0.07) !important;
+  box-shadow: -6px 0 0 rgba(176, 64, 44, 0.07), -9px 0 0 var(--egov-deleg-color) !important;
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
+  color: #1a202c !important;
+}
+
+/* 確かな委任先が2つ以上のとき、見出しのすぐ下に並べる（どれも委任先） */
+.egov-ext-deleg-receivers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(176, 64, 44, 0.06);
+}
+
+.egov-ext-deleg-receivers-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--egov-deleg-color);
+  margin-right: 2px;
+}
+
+.egov-ext-deleg-others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 6px 0 2px;
+  border-top: 1px solid #edf2f7;
+  margin-top: 6px;
+}
+
+.egov-ext-deleg-others-label {
+  font-size: 11px;
+  color: #718096;
+  margin-right: 2px;
+}
+
+.egov-ext-deleg-choice {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #4a5568;
+  background: #fff;
+  border: 1px solid #dadce0;
+  border-radius: 999px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+
+.egov-ext-deleg-choice:hover {
+  border-color: var(--egov-deleg-color);
+  color: var(--egov-deleg-color);
+}
+
+.egov-ext-deleg-choice.is-current {
+  background: var(--egov-deleg-bg);
+  border-color: var(--egov-deleg-color);
+  color: var(--egov-deleg-color);
+  font-weight: 700;
+}
+
+/* 「ほかの規則も探す（あとN件）」。押したときだけ候補の規則を読む */
+.egov-ext-deleg-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding-top: 6px;
+}
+
+.egov-ext-deleg-more-btn {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--egov-deleg-color);
+  background: #fff;
+  border: 1px solid var(--egov-deleg-color);
+  border-radius: 999px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+
+.egov-ext-deleg-more-btn:hover {
+  background: var(--egov-deleg-bg);
+}
+
+.egov-ext-deleg-more-note {
+  font-size: 11px;
+  color: #718096;
+}
+
+.egov-ext-deleg-link {
+  color: var(--egov-deleg-color) !important;
+}
+
+.egov-ext-deleg-link:hover {
+  background-color: var(--egov-deleg-bg) !important;
+}
+
+.egov-ext-popup--deleg .egov-ext-spinner {
+  border-top-color: var(--egov-deleg-color);
+}
+
+/* 印刷では印の地の色を出さない */
+@media print {
+  .egov-ext-deleg {
+    background-color: transparent !important;
+  }
+}
 
 /* ==========================================================================
    10. 表示の切り替えボタン（Quick Toggles）

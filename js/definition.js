@@ -843,7 +843,7 @@ window.egovExt = window.egovExt || {};
   ext.isDefUseAllowed = isDefUseAllowed;
 
   /** 定義語を塗らない場所（他の機能の印・リンク・コード等）。 */
-  const DEFINITION_SKIP_SELECTOR = '.egov-definition-word, .egov-ext-law-ref, .egov-ext-related-reiki, .egov-ext-local-ref, a, script, style, textarea';
+  const DEFINITION_SKIP_SELECTOR = '.egov-definition-word, .egov-ext-law-ref, .egov-ext-related-reiki, .egov-ext-local-ref, .egov-ext-deleg, a, script, style, textarea';
 
   /** 宣言より後にだけ効く定義で、block が宣言の位置以降にあるか。 */
   function isAtOrAfterDeclaration(def, block) {

@@ -1526,6 +1526,214 @@ async function main() {
     assert.strictEqual(f.ext.getLawBody().querySelectorAll('.egov-definition-word').length, 2, '両方に印が付く');
   });
 
+  console.log('\n--- 委任先の規則 (delegation.js) ---');
+
+  // g-reiki 形式の条例と、その施行規則（Solr の content と同じ形）
+  const DELEG_ORD = [
+    gr('0', '○テスト市景観条例'),
+    gr('1', '(目的)', '第1条　この条例は、景観づくりに関し必要な事項を定めるものとする。'),
+    gr('2', '(定義)', '第2条　この条例において、次の各号に掲げる用語の意義は、当該各号に定めるところによる。', '(1)　景観　まちの眺め', '(2)　建築物等　建築物及び規則で定める工作物をいう。'),
+    gr('3', '(届出)', '第3条　大規模行為をしようとする者は、規則で定めるところにより、行為の種類その他規則で定める事項を市長に届け出なければならない。'),
+    gr('4', '(出資団体)', '第4条　市が出資する団体であって規則で定めるもの(以下「出資団体等」という。)は、文書の公開に努めるものとする。財務規則で定める手続によることを妨げない。'),
+    gr('5', '(委任)', '第5条　この条例の施行に関し必要な事項は、規則で定める。'),
+    gr('6', '附　則'),
+    gr('7', 'この条例は、規則で定める日から施行する。')
+  ].join('');
+  const DELEG_RULE = [
+    gr('0', '○テスト市景観条例施行規則'),
+    gr('1', '(趣旨)', '第1条　この規則は、テスト市景観条例(令和元年テスト市条例第1号。以下「条例」という。)の施行に関し必要な事項を定めるものとする。'),
+    gr('2', '(工作物)', '第2条　条例第2条第2号の規則で定める工作物は、次に掲げるものとする。', '(1)　煙突'),
+    gr('3', '(届出)', '第3条　条例第3条の規定による届出は、届出書(様式第1号)により行うものとする。', '2　条例第3条 の規則で定める事項は、氏名及び住所とする。'),
+    gr('4', '(出資団体等)', '第4条　条例第4条の出資団体等は、市が資本金の2分の1以上を出資する法人とする。'),
+    gr('5', '(仮設の工作物)', '第5条　条例第2条第2号の規則で定める工作物のうち、仮設のものは、存続期間が1年を超えるものに限る。')
+  ].join('');
+  const DELEG_URL = 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-012345-00000001';
+
+  /** Solr の代わり。一覧（題名だけ）と本文の問い合わせに答え、問い合わせの URL を控える */
+  function mockSolr(w, calls) {
+    w.fetch = async (url) => {
+      calls.push(decodeURIComponent(url));
+      const docs = /fl=id,title,content/.test(url)
+        ? [{ id: 'c2607-012345-00000002', title: 'テスト市景観条例施行規則', content: DELEG_RULE }]
+        : [{ id: 'c2607-012345-00000002', title: 'テスト市景観条例施行規則' }, { id: 'c2607-012345-00000003', title: 'テスト市財務規則' }];
+      return { ok: true, status: 200, json: async () => ({ response: { numFound: docs.length, docs } }), text: async () => '' };
+    };
+  }
+
+  async function setupDelegPage(ordHtml = DELEG_ORD) {
+    const html = `<!DOCTYPE html><html><body><div class="reiki-detail"><div class="columns"><div id="content" class="column">${ordHtml}</div></div></div></body></html>`;
+    const dom = new JSDOM(html, { url: DELEG_URL, pretendToBeVisual: true, runScripts: 'outside-only' });
+    const w = dom.window;
+    w.chrome = { storage: { sync: { get: async () => ({}), set: async () => {} } }, runtime: { onMessage: { addListener() {} } } };
+    w.requestIdleCallback = undefined;
+    const calls = [];
+    mockSolr(w, calls);
+    scripts.forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    const ext = w.egovExt;
+    ext.buildStructureIndex(ext.getLawBody());
+    ext.applyHorizontalConversion();
+    ext.applyHalfToFullConversion();
+    ext.enableRelatedReikiPreview();
+    ext.enableLocalRefs();
+    ext.enableDelegation();
+    for (let i = 0; i < 200 && Object.values(ext.activeTasks).some(Boolean); i++) await new Promise(r => setTimeout(r, 5));
+    const markAt = (label, n = 0) => Array.from(w.document.querySelectorAll('.egov-ext-deleg'))
+      .filter(m => ext.structureLabel(ext.structureInfoFor(m)) === label)[n];
+    return { w, doc: w.document, ext, calls, markAt };
+  }
+
+  await runTest('委任先の規則: 委任文言の形（委員会の規則・「その他」・特定の規則名と国の委員会は除く）', () => {
+    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', { url: DELEG_URL, runScripts: 'outside-only' });
+    dom.window.chrome = { storage: { sync: { get: async () => ({}) } }, runtime: { onMessage: { addListener() {} } } };
+    scripts.forEach(f => dom.window.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    const ext = dom.window.egovExt;
+    const words = (t) => Array.from(ext._delegationInternals.findPhrases(t), p => t.slice(p.start, p.end));
+    assert.deepStrictEqual(words('期間は、規則で定める。'), ['規則で定める']);
+    assert.deepStrictEqual(words('職員で教育委員会規則で定めるもの'), ['教育委員会規則で定める']);
+    assert.deepStrictEqual(words('札幌市教育委員会規則で定める額'), ['教育委員会規則で定める'], '自治体名は印に入れない');
+    assert.deepStrictEqual(words('氏名その他規則で定める事項'), ['規則で定める'], '「その他」の「他」は名前ではない');
+    assert.deepStrictEqual(words('規則で別に定める。教育委員会規則の定めるところにより'), ['規則で別に定める', '教育委員会規則の定める']);
+    assert.deepStrictEqual(words('施行規則で定める様式、財務規則で定める手続、同規則で定める額'), [], '特定の規則の名');
+    assert.deepStrictEqual(words('国家公安委員会規則で定める基準'), [], '国の委員会の規則');
+  });
+
+  await runTest('委任先の規則: 条例の本則にだけ印を付け、附則（施行期日の規則）と特定の規則名には付けない', async () => {
+    const { doc } = await setupDelegPage();
+    const marks = Array.from(doc.querySelectorAll('.egov-ext-deleg')).map(m => m.textContent);
+    assert.deepStrictEqual(marks, ['規則で定める', '規則で定める', '規則で定める', '規則で定める', '規則で定める'], marks.join('/'));
+    // 第２条第２号・第３条（2つ）・第４条・第５条の5つ。第４条の「財務規則で定める」には付けない
+    const suppl = Array.from(doc.querySelectorAll('div[id^="l"]')).find(d => /施行する/.test(d.textContent));
+    assert.strictEqual(suppl.querySelectorAll('.egov-ext-deleg').length, 0, '附則には付けない');
+  });
+
+  await runTest('委任先の規則: 他の機能の印で分かれた行でも、前の字句と続けて読む（「財務｜規則で定める」には付けない）', async () => {
+    const { doc } = await setupDelegPage([
+      gr('0', '○テスト市景観条例'),
+      gr('1', '(手続)', '第1条　<span class="egov-definition-word">財務</span>規則で定める手続によるほか、<span class="egov-definition-word">教育委員会</span>規則で定める額を納める。'),
+      gr('2', '(準用)', '第2条　<a href="#x">テスト市教育委員会規則</a>で定める様式によるほか、規則で定める書類を添える。')
+    ].join(''));
+    const marks = Array.from(doc.querySelectorAll('.egov-ext-deleg'), m => [m.textContent, m.dataset.egovDelegWord]);
+    // 「規則」がリンク（特定の規則の名）の中にあるものは、後ろの「で定める」だけに印を付けない
+    assert.deepStrictEqual(marks, [['規則で定める', '教育委員会規則'], ['規則で定める', '規則']], JSON.stringify(marks));
+  });
+
+  await runTest('委任先の規則: 規則の参照を受け方（名指し・手続・語で受ける形・規則の根拠・引いているだけ）に分ける', () => {
+    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', { url: DELEG_URL, runScripts: 'outside-only' });
+    dom.window.chrome = { storage: { sync: { get: async () => ({}) } }, runtime: { onMessage: { addListener() {} } } };
+    scripts.forEach(f => dom.window.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    const I = dom.window.egovExt._delegationInternals;
+    const u = (art, text) => ({ art, para: 1, item: null, text, article: { key: art } });
+    const r = I.findReceipts([
+      u('2', '第2条　条例第2条第2号の規則で定める工作物は、次に掲げるものとする。'),
+      u('3', '第3条　条例第3条第1項ただし書の規定による届出は、届出書により行う。'),
+      u('4', '第4条　条例第4条第1項の出資団体等は、次に掲げる法人とする。'),
+      u('5', '第5条　条例第33条第1項第3号アの規則で定める額は、別表のとおりとする。'),
+      u('1', '第1条　この規則は、テスト市景観条例(以下「条例」という。)第13条第3項の規定に基づき、地域手当に関し必要な事項を定める。'),
+      u('6', '第6条　テスト市屋外広告物条例第2条の規定は、適用しない。'),
+      u('7', '第7条　条例第5条及び条例第6条の規則で定める書類は、次のとおりとする。'),
+      u('8', '第8条　条例第9条の規定は、市長が指定する区域について適用する。'),
+      u('9', '第9条　市長は、条例第10条に規定する計画を公表する。'),
+      u('10', '第10条　条例第34条第3号ア又はイの規則で定める額は、次のとおりとする。')
+    ], ['テスト市景観条例', '条例']);
+    const brief = Array.from(r, x => [x.kind, x.term || '', JSON.stringify(Array.from(x.keys, k => [k.art, k.para, k.item, k.sub]))]);
+    assert.deepStrictEqual(brief, [
+      ['named', '工作物', '[["2",null,"2",null]]'],
+      ['procedure', '', '[["3",1,null,null]]'],
+      ['term', '出資団体等', '[["4",1,null,null]]'],
+      ['named', '額', '[["33",1,"3","ア"]]'],
+      ['basis', '', '[["13",3,null,null]]'],
+      ['named', '書類', '[["5",null,null,null],["6",null,null,null]]'],
+      ['mention', '', '[["10",null,null,null]]'],
+      ['named', '額', '[["34",null,"3","ア"],["34",null,"3","イ"]]']
+    ], JSON.stringify(brief));
+    // 規則で定める語を、規則が文の主語で受ける形（八幡市公の施設指定管理者条例と施行規則）
+    const rules = [{ receipts: I.findReceipts([
+      u('4', '第4条　条例第3条第2項に規定する申請にあたり申請書に添付しなければならない書類は、次に掲げるとおりとする。'),
+      u('7', '第7条　条例第6条第2項の協定で定める事項は、次に掲げるとおりとする。')
+    ], ['条例']) }];
+    const at = (line, art, para) => {
+      const sp = I.findPhrases(line)[0];
+      return I.analyzePhrase(line, sp, { art, para, item: null });
+    };
+    let res = I.matchPhrase(at('２　前項の申請には、事業計画書その他の規則で定める書類を添付しなければならない。', '3', 2), [], rules);
+    assert.strictEqual(res.confidence, 'high', '第３条第２項 → 規則第４条（書類は）');
+    assert.strictEqual(res.chosen.article.key, '4');
+    res = I.matchPhrase(at('２　前項の協定で定める事項は、規則で定める。', '6', 2), [], rules);
+    assert.strictEqual(res.confidence, 'high', '第６条第２項 → 規則第７条（事項は）');
+    assert.strictEqual(res.chosen.article.key, '7');
+
+    // 位置の合い方
+    const fit = (ref, at) => I.positionFit(Object.assign({ para: null, item: null, sub: null }, ref), Object.assign({ para: null, item: null, sub: null }, at));
+    assert.strictEqual(fit({ art: '5' }, { art: '5', para: 1 }), 'exact', '項を書かない参照と第１項');
+    assert.strictEqual(fit({ art: '5' }, { art: '5', para: 2 }), 'near', '項を書かない参照と第２項');
+    assert.strictEqual(fit({ art: '5', para: 2 }, { art: '5', para: 1 }), null);
+    assert.strictEqual(fit({ art: '5' }, { art: '5', para: 1, item: '1' }), null, '条の参照を号の文言に当てない');
+    assert.strictEqual(fit({ art: '5', item: '3' }, { art: '5', para: 1, item: '3', sub: 'ア' }), 'near', '号までの参照と細分の文言');
+    assert.strictEqual(fit({ art: '5', item: '3', sub: 'イ' }, { art: '5', para: 1, item: '3', sub: 'ア' }), null);
+  });
+
+  await runTest('委任先の規則: 押すと規則を1回だけ取りに行き、委任を受ける条・項を出す（名詞句・語で受ける形・手続・包括委任）', async () => {
+    const { ext, calls, markAt } = await setupDelegPage();
+    const I = ext._delegationInternals;
+    assert.strictEqual(calls.length, 0, '印を付けるだけでは問い合わせない');
+
+    const popupOf = async (mark) => {
+      await I.open(mark, true);
+      const el = ext.delegationTooltipEl;
+      return {
+        title: el.querySelector('.egov-ext-related-reiki-title').textContent,
+        guess: !!el.querySelector('.egov-ext-deleg-guess'),
+        target: (el.querySelector('.egov-ext-deleg-target') || { textContent: '' }).textContent.replace(/\s+/g, ''),
+        note: (el.querySelector('.egov-ext-deleg-note') || { textContent: '' }).textContent
+      };
+    };
+
+    let p = await popupOf(markAt('第２条第２号'));
+    assert.strictEqual(calls.length, 2, '一覧と本文の2回');
+    assert(/type:規則/.test(calls[0]) && /municipality_id:012345 AND collection:c2607/.test(calls[0]) && /content:"テスト市景観条例"/.test(calls[0]), calls[0]);
+    assert(/id:\("c2607-012345-00000002"\)/.test(calls[1]), '題名で分かる施行規則だけ本文を取る: ' + calls[1]);
+    assert(/施行規則　第２条/.test(p.title) && !p.guess, JSON.stringify(p));
+    assert(/^第２条条例第２条第２号の規則で定める工作物は/.test(p.target), p.target);
+
+    // 委任を受けている条が2つ（第２条・第５条）。見出しの下に並べ、押すと切り替わる
+    const pop = ext.delegationTooltipEl;
+    const chips = Array.from(pop.querySelectorAll('.egov-ext-deleg-receivers .egov-ext-deleg-receiver'), b => b.textContent);
+    assert.deepStrictEqual(chips, ['第２条', '第５条'], JSON.stringify(chips));
+    assert(/[2２]つあります/.test(pop.querySelector('.egov-ext-deleg-receivers-label').textContent));
+    pop.querySelectorAll('.egov-ext-deleg-receiver')[1].click();
+    assert(/施行規則　第５条/.test(pop.querySelector('.egov-ext-related-reiki-title').textContent), '第５条に切り替わる');
+    assert(!pop.querySelector('.egov-ext-deleg-guess'), '第５条も確かな委任先');
+    assert.strictEqual(pop.querySelector('.egov-ext-deleg-receiver.is-current').textContent, '第５条');
+
+    p = await popupOf(markAt('第３条', 1));
+    assert(/第３条/.test(p.title) && !p.guess && /^２条例第３条の規則で定める事項は/.test(p.target), '「その他規則で定める事項」は事項を受ける項: ' + JSON.stringify(p));
+    p = await popupOf(markAt('第３条', 0));
+    assert(/第３条/.test(p.title) && p.guess && /規定による届出は/.test(p.target), '「規則で定めるところにより」は手続の受け（推定）: ' + JSON.stringify(p));
+    p = await popupOf(markAt('第４条'));
+    assert(/第４条/.test(p.title) && !p.guess && /出資団体等は/.test(p.target), '定義の語（出資団体等）で受ける形: ' + JSON.stringify(p));
+    p = await popupOf(markAt('第５条'));
+    assert(/規則の全体/.test(p.note), '包括委任は規則の全体: ' + JSON.stringify(p));
+    assert.strictEqual(calls.length, 2, '2回目からは問い合わせない');
+  });
+
+  await runTest('委任先の規則: 設定「委任先の規則」のオフで印を外し（本文は掛け直さない）、オンで付け直す', async () => {
+    const f = await setupFullPage(DELEG_ORD, { url: DELEG_URL });
+    const original = f.ext.getLawBody().innerHTML;
+    assert(f.doc.querySelectorAll('.egov-ext-deleg').length > 0, '全体の流れでも印を付ける');
+    const marker = f.ext.getLawBody().querySelector('.egov-definition-word, .egov-ext-local-ref, a[data-egov-local-target]');
+    await f.send({ delegation: false });
+    assert.strictEqual(f.doc.querySelectorAll('.egov-ext-deleg').length, 0, '印を外す');
+    assert(!marker || marker.isConnected, '本文を描き直さない（ほかの印の要素がそのまま）');
+    await f.send({ delegation: true });
+    assert.strictEqual(f.ext.getLawBody().innerHTML, original, 'オンに戻すと最初に開いたときと同じ本文');
+    await f.send({ relatedReiki: false });
+    assert(f.doc.querySelectorAll('.egov-ext-deleg').length > 0, '自治体の別例規の設定とは別');
+    await f.send({ relatedReiki: true });
+    assert(f.doc.querySelectorAll('.egov-ext-deleg').length > 0, 'オンに戻すと付け直す');
+    await f.send({ global: false });
+    assert.strictEqual(f.doc.querySelectorAll('.egov-ext-deleg').length, 0, '全体オフで外す');
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

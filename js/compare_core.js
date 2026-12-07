@@ -156,6 +156,9 @@ window.egovExt = window.egovExt || {};
     });
   }
 
+  // 委任先の規則（delegation.js）も、Solr から取った規則の本文を読む前に使う
+  compare.removeSiteWidgets = removeSiteWidgets;
+
   /** 条の頭の「第５条」「第５条の２」と、その後ろの空白 */
   // 頭の条番号。「条」の字の無い条（告示・要綱等の「第１　…」）も外す
   const ARTICLE_LABEL_HEAD = /^(?:第[0-9０-９〇一二三四五六七八九十百千]+条?(?:の[0-9０-９〇一二三四五六七八九十百千]+)*)[\s　]*/;

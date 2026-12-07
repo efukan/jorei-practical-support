@@ -622,9 +622,10 @@ async function runAllChecks() {
   }
 
   console.log('\n--- 2. ユーティリティ & 設定状態 ---');
-  await check('ext.settings の22キー網羅（18機能トグル/セレクト＋定義語カラー＋読書環境3設定）', () => {
+  await check('ext.settings の23キー網羅（19機能トグル/セレクト＋定義語カラー＋読書環境3設定）', () => {
     const keys = Object.keys(ext.settings);
-    assert.strictEqual(keys.length, 22);
+    assert.strictEqual(keys.length, 23);
+    assert.strictEqual(ext.settings.delegation, true);
     assert.strictEqual(ext.settings.backref, true);
     assert.strictEqual(ext.settings.compare, true);
     assert.strictEqual(ext.settings.quickToggle, true);

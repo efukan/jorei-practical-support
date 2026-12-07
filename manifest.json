@@ -36,6 +36,7 @@
         "js/external_law.js",
         "js/related_reiki.js",
         "js/local_ref.js",
+        "js/delegation.js",
         "js/definition.js",
         "js/parent_definition.js",
         "js/indent.js",

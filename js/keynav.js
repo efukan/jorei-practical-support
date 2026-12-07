@@ -25,7 +25,8 @@ window.egovExt = window.egovExt || {};
     'a[data-egov-local-target]',
     '.egov-ext-backref-btn',
     '.egov-ext-law-ref',
-    '.egov-ext-related-reiki'
+    '.egov-ext-related-reiki',
+    '.egov-ext-deleg'
   ].join(', ');
 
   /** 吹き出し・一覧などの自作UIの中の印は対象外 */

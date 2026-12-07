@@ -1,6 +1,6 @@
 # Privacy Policy for Ordinance Web Archive Himotoki (条例Webアーカイブひもとき)
 
-*Last Updated: December 7, 2026 / 最終更新日: 2026年12月7日*
+*Last Updated: December 8, 2026 / 最終更新日: 2026年12月8日*
 
 English version follows the Japanese version. (日本語版の後に英語版が続きます)
 
@@ -25,7 +25,7 @@ English version follows the Japanese version. (日本語版の後に英語版が
 ### 3. 法令・条例データの処理および外部API通信について
 本拡張機能は、ユーザーが閲覧している 条例Webアーカイブデータベース（`jorei.slis.doshisha.ac.jp`）のウェブページ上で動作します。表示されている条例文書のテキスト解析（漢数字の算用数字への変換、定義語の抽出、字下げ補正など）は原則としてすべてローカル（ユーザーの端末上）で実行されます。
 
-本文中で言及された同じ自治体の別の例規のプレビュー、親の条例の定義語の読み込み（ボタンを押したときのみ）、および「条文比較表」（比較表を開いたとき、比較表の画面で例規を検索して足したときのみ）では、閲覧中のサイトと同じ条例Webアーカイブデータベース（`jorei.slis.doshisha.ac.jp`）から公開されている例規の本文や検索結果を取得します。送るのは取得したい例規の名称またはID、比較表の画面でユーザーが入力した検索語（例規の題名・自治体名）だけで、ユーザーの個人情報や閲覧履歴は含みません。
+本文中で言及された同じ自治体の別の例規のプレビュー、条例の「規則で定める」から委任先の規則を出す機能（押したときのみ）、親の条例の定義語の読み込み（ボタンを押したときのみ）、および「条文比較表」（比較表を開いたとき、比較表の画面で例規を検索して足したときのみ）では、閲覧中のサイトと同じ条例Webアーカイブデータベース（`jorei.slis.doshisha.ac.jp`）から公開されている例規の本文や検索結果を取得します。送るのは取得したい例規の名称またはID（委任先の規則を探すときは、閲覧中の条例の題名と自治体）、比較表の画面でユーザーが入力した検索語（例規の題名・自治体名）だけで、ユーザーの個人情報や閲覧履歴は含みません。
 
 また、「国の引用法令プレビュー」機能が有効な場合、ユーザーが条例本文中の国の法律（例: 地方自治法、建築基準法等）の引用リンクにマウスを乗せた際に限り、該当する条文データを取得するためにデジタル庁の公式**「e-Gov法令API」（`https://laws.e-gov.go.jp/`）**へ公開データのGETリクエストを送信します。この通信において、ユーザーの個人情報、端末情報、閲覧履歴、Cookie、認証情報などが送信・収集されることは一切ありません。
 
@@ -53,7 +53,7 @@ The Extension uses the following permissions and APIs. These are used solely to 
 ### 3. Processing of Legal Data and External API Requests
 The Extension operates on the official Ordinance Web Archive DB webpages (`jorei.slis.doshisha.ac.jp`). Text processing of the displayed documents is performed locally on the user's device.
 
-Previews of other ordinances of the same municipality, loading definitions from the parent ordinance (only when the user presses the button), and the "Provision Comparison Table" (only when the user opens it, or searches for and adds an ordinance on the comparison page) retrieve public ordinance texts or search results from the same Ordinance Web Archive DB (`jorei.slis.doshisha.ac.jp`) the user is viewing. Only the name or ID of the ordinance to retrieve, and the search words the user types on the comparison page (ordinance titles and municipality names), are sent; no personal data or browsing history is included.
+Previews of other ordinances of the same municipality, showing the rule that receives a delegation such as "規則で定める" (only when the user presses it), loading definitions from the parent ordinance (only when the user presses the button), and the "Provision Comparison Table" (only when the user opens it, or searches for and adds an ordinance on the comparison page) retrieve public ordinance texts or search results from the same Ordinance Web Archive DB (`jorei.slis.doshisha.ac.jp`) the user is viewing. Only the name or ID of the ordinance to retrieve (to find the delegated rules, the title and municipality of the ordinance being viewed), and the search words the user types on the comparison page (ordinance titles and municipality names), are sent; no personal data or browsing history is included.
 
 When the "National Law Preview" feature is enabled, upon hovering over a national statutory reference (e.g., Local Autonomy Act, Building Standards Act), the Extension sends a GET request to Japan Digital Agency's official **e-Gov Law API (`https://laws.e-gov.go.jp/`)** solely to retrieve the relevant public statutory provisions. No personal data, browsing history, cookies, or identifiers are transmitted or stored during this process.
 

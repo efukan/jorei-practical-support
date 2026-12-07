@@ -128,6 +128,7 @@ window.egovExt = window.egovExt || {};
       if (ext.disableIndentConversion) ext.disableIndentConversion();
       if (ext.disableExternalLawPreview) ext.disableExternalLawPreview();
       if (ext.disableRelatedReikiPreview) ext.disableRelatedReikiPreview();
+      if (ext.disableDelegation) ext.disableDelegation();
       if (ext.disableBackrefs) ext.disableBackrefs();
       if (ext.removeKeyNav) ext.removeKeyNav();
       if (ext.disableLocalRefs) ext.disableLocalRefs();
@@ -187,6 +188,10 @@ window.egovExt = window.egovExt || {};
     // 同一自治体の別例規リンク・プレビュー設定が無効化された場合はクリーンアップ
     if (!ext.settings.relatedReiki && ext.disableRelatedReikiPreview) {
       ext.disableRelatedReikiPreview();
+    }
+    // 委任先の規則（「規則で定める」の印）
+    if (!ext.settings.delegation && ext.disableDelegation) {
+      ext.disableDelegation();
     }
 
     // 参照条文プレビュー設定が無効化された場合は、例規内参照の印を外す
@@ -467,6 +472,16 @@ window.egovExt = window.egovExt || {};
       }
     }
 
+    // 委任文言（「規則で定める」）の印。押すと委任先の規則の条を出す（通信は押したときだけ）。
+    // 例規内参照の後（「第５条第１項の規則で定める」の参照を先に包む）、括弧の薄字化の前に付ける
+    if (ext.settings.delegation !== false && ext.enableDelegation) {
+      try {
+        ext.enableDelegation();
+      } catch (e) {
+        console.error("egov-ext: Error enabling delegation marks:", e);
+      }
+    }
+
     // 括弧書きの薄字化・虹色カッコ
     if (ext.settings.dim && ext.enableDimParentheses) {
       try {
@@ -591,7 +606,7 @@ window.egovExt = window.egovExt || {};
   const READING_ENV_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily']);
   const STYLE_ONLY_KEYS = new Set(['fontSize', 'lineHeight', 'fontFamily', 'highlightControl', 'printLayout', 'definitionColor', 'compare']);
   /** 本文を元に戻さず、その機能の分だけ付け外しできる設定（applyPartialToggles） */
-  const PARTIAL_KEYS = new Set(['dim', 'conjunction', 'definition', 'backref', 'quickToggle', 'queryNav']);
+  const PARTIAL_KEYS = new Set(['dim', 'conjunction', 'definition', 'backref', 'quickToggle', 'queryNav', 'delegation']);
 
   /**
    * 括弧・接続詞・定義語・参照元・切り替えボタンの切り替えを、本文を元に戻さずに反映する。
@@ -617,6 +632,9 @@ window.egovExt = window.egovExt || {};
     if (changed.has('dim') && s.dim && !renderApplied.dim) return false;
     if (changed.has('conjunction') && s.conjunction && !renderApplied.conjunction) return false;
     if (changed.has('definition') && s.definition && !(ext.definitionExtractComplete && ext.definitionMap && ext.definitionMap.size > 0)) return false;
+    // 委任文言の印はオフなら外すだけ。オンに戻すときは掛け直す（読み込んだときと同じく、定義語より先に印を付けるため。
+    // 後から付けると「教育委員会」の定義語の印で「教育委員会規則で定める」が分かれる）
+    if (changed.has('delegation') && s.delegation) return false;
 
     if (changed.has('dim')) {
       document.body.classList.toggle('egov-ext-dim-active', !!s.dim);
@@ -641,8 +659,9 @@ window.egovExt = window.egovExt || {};
         ext.disableBackrefs();
       }
     }
-    // 参照元の印を付け外ししたら、印の Tab の止まり方を整え直す（参照元のタスクの後に入る）
-    if ((changed.has('backref') || changed.has('definition')) && ext.applyKeyNav) ext.applyKeyNav();
+    if (changed.has('delegation') && !s.delegation && ext.disableDelegation) ext.disableDelegation();
+    // 参照元・委任文言の印を付け外ししたら、印の Tab の止まり方を整え直す（参照元のタスクの後に入る）
+    if ((changed.has('backref') || changed.has('definition') || changed.has('delegation')) && ext.applyKeyNav) ext.applyKeyNav();
     // 切り替えボタンの見た目（オン・オフ）を今の設定に合わせる（quickToggle がオフなら取り除く）
     if (ext.setupQuickToggles) ext.setupQuickToggles();
     // 定義語の付け外しで span.query が付け直され、今の1件の印が外れることがあるので数え直す

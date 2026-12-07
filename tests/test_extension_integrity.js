@@ -216,7 +216,7 @@ async function main() {
     const booleanTrueKeys = [
       'global', 'popup', 'definition', 'externalLaw', 'dim',
       'conjunction', 'horizontal', 'halfToFull', 'indentCorrection',
-      'jump', 'toc', 'relatedReiki'
+      'jump', 'toc', 'relatedReiki', 'delegation'
     ];
     for (const key of booleanTrueKeys) {
       assert.strictEqual(popupSettings[key], true, `${key} は true (ON) であること`);

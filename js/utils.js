@@ -28,6 +28,7 @@ window.egovExt = window.egovExt || {};
     toc: true,
     externalLaw: true,
     relatedReiki: true,
+    delegation: true,
     backref: true,
     quickToggle: true,
     compare: true,
