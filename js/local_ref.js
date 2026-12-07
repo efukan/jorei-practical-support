@@ -129,6 +129,11 @@ window.egovExt = window.egovExt || {};
   /* ------------------------------------------------------------------ */
 
   const ARTICLE_HEAD_REGEX = new RegExp(`^(?:[（(][^）)]{1,60}[）)][\\s　]*)?第(${N})条((?:の${N})*)(?:[\\s　]|$)`);
+  /**
+   * 「条」の字の無い条（告示・要綱等の「第１　この告示は、…」）。buildIndex の bareArticles のときだけ使う。
+   * 「第１号様式」等を拾わないよう、番号の直後に空白を求める
+   */
+  const BARE_ARTICLE_HEAD_REGEX = new RegExp(`^(?:[（(][^）)]{1,60}[）)][\\s　]*)?第(${N})((?:の${N})*)[\\s　]`);
   const CAPTION_REGEX = /^[（(][^（）()]{1,60}[）)]$/;
   const PARA_HEAD_REGEX = /^([0-9０-９]+)[\s　]/;
   const ITEM_HEAD_REGEX = new RegExp(`^(?:[（(]([0-9０-９]+|[〇一二三四五六七八九十百]+)[）)]|([〇一二三四五六七八九十百]+))((?:の${N})*)(?:[\\s　]|$)`);
@@ -150,9 +155,15 @@ window.egovExt = window.egovExt || {};
    * その項を「附則第N項」で引けるようにする。
    *
    * @param {HTMLElement[]} lines - 末端ブロック（文書順）
+   * @param {Object} [options]
+   * @param {boolean} [options.bareArticles=false] - 「条」の字の無い「第１　…」の行を条として読む
+   *   （条文比較表が、「第N条」の条が1つも無い例規を読み直すときだけ使う。本文の参照の解決には使わない。
+   *   「第N条」への参照が「第N」の条に解決されてしまうため）
    * @returns {Object} 索引
    */
-  function buildIndex(lines) {
+  function buildIndex(lines, options = {}) {
+    const articleHead = options.bareArticles ? BARE_ARTICLE_HEAD_REGEX : ARTICLE_HEAD_REGEX;
+    const articleUnit = options.bareArticles ? '' : '条';
     const index = {
       realms: new Map(),     // realm -> article[]（文書順）
       articles: new Map(),   // 'realm/key' -> article
@@ -247,7 +258,7 @@ window.egovExt = window.egovExt || {};
         return;
       }
 
-      const artMatch = text.match(ARTICLE_HEAD_REGEX);
+      const artMatch = text.match(articleHead);
       if (artMatch) {
         const key = numKey(artMatch[1], artMatch[2]);
         if (key) {
@@ -258,7 +269,7 @@ window.egovExt = window.egovExt || {};
             realmList(realm).pop();
             index.articles.delete(article.id);
           }
-          startArticle(key, `${realm === 'm' ? '' : '附則'}${keyLabel(key, '条')}`, pendingRows);
+          startArticle(key, `${realm === 'm' ? '' : '附則'}${keyLabel(key, articleUnit)}`, pendingRows);
           const capMatch = pendingRows.length ? (pendingRows[0].textContent || '').trim().match(CAPTION_REGEX) : null;
           if (capMatch) article.caption = capMatch[0];
           pendingRows = [];

@@ -166,6 +166,41 @@ async function main() {
     eq(bare.map(a => a.caption), ['（目的）', '', '']);
   });
 
+  await runTest('本文を条に分ける: 「条」の字の無い告示・要綱（「第１　この告示は、…」）も条に分け、「第N条」の例規とそろえる', () => {
+    const w = coreWindow();
+    const C = w.egovExt.compare;
+    // 一関市特定空家等及び管理不全空家等認定基準（告示）の形。以前は条が0件で、比較表の列が全部「—」になっていた
+    const notice = readDoc(w, grBody([
+      ['(趣旨)', '第1', 'この告示は、空家等に認定するための基準及び手続に関し必要な事項を定めるものとする。'],
+      ['(定義)', '第2', 'この告示において、次の各号に掲げる用語の意義は、当該各号に定めるところによる。'],
+      ['(立入調査)', '第3', '市長は、法第9条第2項の規定により、当該職員に立入調査をさせることができる。']
+    ]));
+    eq(notice.map(a => [a.label, a.caption]), [['第１', '(趣旨)'], ['第２', '(定義)'], ['第３', '(立入調査)']]);
+    assert(notice[0].body.startsWith('この告示は'), '頭の「第1」を除いた条文で比べる');
+    // 「第N条」の例規では「第1号様式」等を条にしない（今までどおり「第N条」だけを条にする）
+    const mixed = readDoc(w, grBody([
+      ['（趣旨）', '第１条', 'この規則は、様式を定める。'],
+      [null, '第2　', '（この行は条ではない）']
+    ]));
+    eq(mixed.map(a => a.label), ['第１条']);
+    // 「第N条」の例規と、見出しでそろう
+    const rule = readDoc(w, grBody([
+      ['(趣旨)', '第1条', 'この基準は、空家等に認定するための基準を定めるものとする。'],
+      ['(定義)', '第2条', 'この基準において使用する用語の意義は、条例の例による。']
+    ]));
+    const rows = C.alignArticles([{ articles: notice }, { articles: rule }], 0);
+    eq(rows.map(r => r.cells.map(c => (c ? c.map(a => a.label).join('+') : '－'))),
+      [['第１', '第１条'], ['第２', '第２条'], ['第３', '－']]);
+  });
+
+  await runTest('本文の参照の解決では、「条」の字の無い「第１」を条にしない（「第１条」への参照が「第１」に解決されないように）', () => {
+    const w = coreWindow();
+    const doc = new w.DOMParser().parseFromString(grBody([['(趣旨)', '第1', 'この告示は、必要な事項を定めるものとする。']]), 'text/html');
+    const lines = Array.from(doc.querySelectorAll('p'));
+    const index = w.egovExt._localRefInternals.buildIndex(lines);
+    assert.strictEqual((index.realms.get('m') || []).length, 0);
+  });
+
   /* ---------------------------------------------------------------- */
   await runTest('条をそろえる: 同じ見出し（市・町の違いを含む）、似た条文、合わない条は前の条の次に差し込む', () => {
     const w = coreWindow();

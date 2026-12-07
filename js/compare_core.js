@@ -134,7 +134,8 @@ window.egovExt = window.egovExt || {};
   }
 
   /** 条の頭の「第５条」「第５条の２」と、その後ろの空白 */
-  const ARTICLE_LABEL_HEAD = /^(?:第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９〇一二三四五六七八九十百千]+)*)[\s　]*/;
+  // 頭の条番号。「条」の字の無い条（告示・要綱等の「第１　…」）も外す
+  const ARTICLE_LABEL_HEAD = /^(?:第[0-9０-９〇一二三四五六七八九十百千]+条?(?:の[0-9０-９〇一二三四五六七八九十百千]+)*)[\s　]*/;
 
   /**
    * 例規の本文を条の並びにする（本則の条だけ。附則・別表は含めない）。
@@ -147,7 +148,12 @@ window.egovExt = window.egovExt || {};
     if (!container || !ext._localRefInternals || !ext.collectLeafBlocks) return [];
     removeSiteWidgets(container);
     const lines = ext.collectLeafBlocks(container, { isPartialTarget: true });
-    const index = ext._localRefInternals.buildIndex(lines);
+    let index = ext._localRefInternals.buildIndex(lines);
+    // 「第N条」の条が1つも無い例規（告示・要綱等で「第１　この告示は、…」と書くもの）は、
+    // 「第１」の行を条として読み直す（2026-12-07、一関市の認定基準が全部「—」になっていた）
+    if (!(index.realms.get('m') || []).length) {
+      index = ext._localRefInternals.buildIndex(lines, { bareArticles: true });
+    }
     const list = index.realms.get('m') || [];
     const captioned = list.filter(a => a.caption).length;
     const inheritCaptions = list.length > 0 && captioned / list.length >= 0.5;
