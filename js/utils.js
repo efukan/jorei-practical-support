@@ -1856,14 +1856,21 @@ window.egovExt = window.egovExt || {};
   ext.NETWORK_ERROR_MESSAGE = '通信に失敗しました。少し待ってから、もう一度マウスを当ててください。';
 
   /**
-   * URL のクエリパラメータ（?keyword= / ?query=）から検索キーワード配列を取得する。
+   * URL のクエリパラメータ（?keyword= / ?query=）から検索キーワード配列を取得する（重複は除く）。
+   * 検索結果のリンクは語ごとに keyword を並べる（`?keyword=情報公開&keyword=札幌`）ので、すべて読む
+   * （以前は最初の1つだけを読んでいた）。1つの値の中の空白区切りも別の語にする。
    * @returns {string[]}
    */
   ext.getQueryKeywords = function() {
     try {
       const urlParams = new URLSearchParams(window.location.search || '');
-      const rawKeyword = urlParams.get('keyword') || urlParams.get('query') || '';
-      return rawKeyword ? rawKeyword.split(/[　\s]+/).filter(Boolean) : [];
+      let values = urlParams.getAll('keyword');
+      if (values.length === 0) values = urlParams.getAll('query');
+      const words = [];
+      values.forEach(v => (v || '').split(/[　\s]+/).forEach(w => {
+        if (w && !words.includes(w)) words.push(w);
+      }));
+      return words;
     } catch (e) {
       return [];
     }

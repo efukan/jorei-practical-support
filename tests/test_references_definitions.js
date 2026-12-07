@@ -76,6 +76,7 @@ async function setupPage(bodyHtml, settings = {}) {
  * @param {string} bodyHtml
  * @param {Object} [options]
  * @param {Object} [options.settings] - 保存済みの設定（読み込んだときの設定）
+ * @param {string} [options.url] - ページの URL（?keyword= 付きで開く試験用）
  * @param {Function} [options.onLoad] - スクリプトを読み込んだ直後・最初の適用の前に呼ぶ（ext, sendNow）。
  *   sendNow は設定の変更をその場で渡す（適用の途中に割り込ませる試験用）
  */
@@ -84,7 +85,7 @@ async function setupFullPage(bodyHtml, options = {}) {
     <div class="reiki-detail"><div class="columns"><div id="content" class="column">${bodyHtml}</div></div></div>
   </body></html>`;
   const dom = new JSDOM(html, {
-    url: 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-000000-00000000',
+    url: options.url || 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-000000-00000000',
     pretendToBeVisual: true,
     runScripts: 'outside-only'
   });
@@ -774,6 +775,114 @@ async function main() {
     assert(popupHtml.includes('ゆったり (1.85)') && popupHtml.includes('広め (2.1)'), 'popup.html の行間表記が一致');
     assert(optionsHtml.includes('ゆったり (1.85)') && optionsHtml.includes('広め (2.1)'), 'options.html の行間表記が一致');
     assert(optionsJs.includes("relaxed: '1.85'") && optionsJs.includes("loose: '2.1'"), 'options.js のプレビュー行間値が一致');
+  });
+
+  console.log('\n--- 検索語ナビ (query_nav.js) ---');
+  const QN_BODY = [
+    d1('hL20:::1:1', '<b>第１条</b>　この条例は、情報の<span class="query">公開</span>に関し必要な事項を定める。'),
+    d1('hL20:::2:1', '<b>第２条</b>　実施機関は、<span class="query">公文書</span>の<span class="query">公開</span>を請求した者に通知する。'),
+    d1('hL20:::3:1', '<b>第３条</b>　前条の規定による<span class="query">公開</span>は、無料とする。')
+  ].join('');
+  const QN_URL = 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-000000-00000000?keyword=%E5%85%AC%E9%96%8B&keyword=%E5%85%AC%E6%96%87%E6%9B%B8%E3%80%80%E5%85%AC%E9%96%8B';
+
+  await runTest('検索語: URL の keyword をすべて読む（語ごとに並ぶ形・空白区切り・重複を除く）', async () => {
+    const q = await setupFullPage(QN_BODY, { url: QN_URL });
+    assert.deepStrictEqual(Array.from(q.ext.getQueryKeywords()), ['公開', '公文書']);
+  });
+
+  await runTest('検索語ナビ: 語ごとの件数・前へ／次へ（端で回る）・語を押すとその語だけ・n と Shift+N', async () => {
+    const q = await setupFullPage(QN_BODY, { url: QN_URL });
+    const { doc, ext, w } = q;
+    const bar = doc.getElementById('egov-ext-query-nav');
+    assert(bar, '?keyword= で開くと欄が出る');
+    const chips = () => Array.from(bar.querySelectorAll('.egov-ext-query-nav-word'))
+      .map(c => `${c.dataset.word}:${c.querySelector('.egov-ext-query-nav-count').textContent}`);
+    const pos = () => bar.querySelector('.egov-ext-query-nav-pos').textContent;
+    const current = () => {
+      const el = doc.querySelector('span.query.egov-ext-query-current');
+      return el ? el.closest('[id^="h:"]').id + ':' + el.textContent : null;
+    };
+    assert.deepStrictEqual(chips(), ['公開:3', '公文書:1']);
+    assert.strictEqual(pos(), '– / 4', '初めは何件目でもない');
+    bar.querySelector('.egov-ext-query-nav-next').click();
+    assert.strictEqual(pos(), '1 / 4');
+    assert.strictEqual(current(), 'h:hL20:::1:1:公開');
+    bar.querySelector('.egov-ext-query-nav-prev').click();
+    assert.strictEqual(pos(), '4 / 4', '最初の前は最後に回る');
+    assert.strictEqual(current(), 'h:hL20:::3:1:公開');
+    assert.strictEqual(doc.querySelectorAll('.egov-ext-query-current').length, 1, '今の1件の印は1つだけ');
+
+    // 語を押すと、その語だけをたどる
+    bar.querySelector('.egov-ext-query-nav-word[data-word="公文書"]').click();
+    assert.strictEqual(pos(), '– / 1', '今の1件が別の語なら、その語の何件目でもない');
+    assert.strictEqual(current(), null);
+    bar.querySelector('.egov-ext-query-nav-next').click();
+    assert.strictEqual(current(), 'h:hL20:::2:1:公文書');
+    assert.strictEqual(pos(), '1 / 1');
+    // もう一度押すと全部に戻り、今の1件から続ける
+    bar.querySelector('.egov-ext-query-nav-word[data-word="公文書"]').click();
+    assert.strictEqual(pos(), '2 / 4');
+
+    // キー: n で次、Shift+N で前。入力欄で打っているときは横取りしない
+    const key = (k, opts = {}, target = doc.body) => target.dispatchEvent(new w.KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, opts)));
+    key('n');
+    assert.strictEqual(current(), 'h:hL20:::2:1:公開');
+    key('N', { shiftKey: true });
+    assert.strictEqual(current(), 'h:hL20:::2:1:公文書');
+    const input = doc.createElement('input');
+    doc.body.appendChild(input);
+    key('n', {}, input);
+    assert.strictEqual(current(), 'h:hL20:::2:1:公文書', '入力欄の n では動かない');
+    key('n', { ctrlKey: true });
+    assert.strictEqual(current(), 'h:hL20:::2:1:公文書', 'Ctrl+N では動かない');
+  });
+
+  await runTest('検索語ナビ: span.query が付け直されても今の1件を引き継ぐ・吹き出しの写しは数えない', async () => {
+    const q = await setupFullPage(QN_BODY, { url: QN_URL });
+    const { doc, ext } = q;
+    const bar = doc.getElementById('egov-ext-query-nav');
+    bar.querySelector('.egov-ext-query-nav-next').click();
+    bar.querySelector('.egov-ext-query-nav-next').click();
+    // 定義語・参照の検出と同じく、行の span.query を外して付け直す
+    const line = doc.getElementById('h:hL20:::2:1');
+    const words = ext.unwrapQuerySpans(line);
+    ext.reHighlightKeywords(line, words);
+    assert.strictEqual(doc.querySelectorAll('.egov-ext-query-current').length, 0, '付け直すと印は外れる');
+    // 吹き出しに行を写しても数えない
+    const popup = doc.createElement('div');
+    popup.className = 'egov-ext-popup';
+    popup.appendChild(line.cloneNode(true));
+    doc.body.appendChild(popup);
+    ext.setupQueryNav();
+    await q.idle();
+    assert.strictEqual(bar.querySelector('.egov-ext-query-nav-pos').textContent, '2 / 4', '件数は本文だけ・番目を引き継ぐ');
+    const cur = doc.querySelector('.egov-ext-query-current');
+    assert(cur && cur.closest('#h\\:hL20\\:\\:\\:2\\:1') && !cur.closest('.egov-ext-popup'), '付け直した要素に印を付け直す');
+  });
+
+  await runTest('検索語ナビ: 閉じる・検索語の色「消す」・全体オフ・検索語なしでは出さない', async () => {
+    const q = await setupFullPage(QN_BODY, { url: QN_URL });
+    const { doc, ext } = q;
+    const barOf = () => doc.getElementById('egov-ext-query-nav');
+    await q.send({ highlightControl: 'none' });
+    assert.strictEqual(barOf(), null, '検索語の色を「消す」にすると出さない');
+    await q.send({ highlightControl: 'subtle' });
+    assert(barOf(), '戻すと出す');
+    barOf().querySelector('.egov-ext-query-nav-next').click();
+    await q.send({ global: false });
+    assert.strictEqual(barOf(), null, '全体オフで取り除く');
+    assert.strictEqual(doc.querySelectorAll('.egov-ext-query-current').length, 0, '今の1件の印も外す');
+    await q.send({ global: true });
+    assert(barOf(), '全体オンで戻る');
+    barOf().querySelector('.egov-ext-query-nav-close').click();
+    assert.strictEqual(barOf(), null, '×で閉じる');
+    await q.send({ dim: false });
+    ext.setupQueryNav();
+    await q.idle();
+    assert.strictEqual(barOf(), null, '閉じたページでは出し直さない');
+
+    const plain = await setupFullPage(QN_BODY);
+    assert.strictEqual(plain.doc.getElementById('egov-ext-query-nav'), null, '?keyword= が無ければ出さない');
   });
 
   console.log('\n--- 参照元の逆引き (backref.js)・切り替えボタン (quick_toggle.js) ---');

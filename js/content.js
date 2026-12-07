@@ -133,6 +133,7 @@ window.egovExt = window.egovExt || {};
       if (ext.disableLocalRefs) ext.disableLocalRefs();
       if (ext.removeJumpBar) ext.removeJumpBar();
       if (ext.removeQuickToggles) ext.removeQuickToggles();
+      if (ext.removeQueryNav) ext.removeQueryNav();
       if (ext.removeSidebarTOC) ext.removeSidebarTOC();
       if (ext.clearReturnStack) ext.clearReturnStack();
       // 遅延表示タイマーが走っている可能性があるため、cancel経由で確実に停止させる
@@ -262,6 +263,7 @@ window.egovExt = window.egovExt || {};
           ext.cancelAllTasks();
           if (ext.removeJumpBar) ext.removeJumpBar();
           if (ext.removeQuickToggles) ext.removeQuickToggles();
+          if (ext.removeQueryNav) ext.removeQueryNav();
           if (ext.removeSidebarTOC) ext.removeSidebarTOC();
           if (ext.clearReturnStack) ext.clearReturnStack();
           if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
@@ -356,6 +358,7 @@ window.egovExt = window.egovExt || {};
     if (!isLawPage) {
       if (ext.removeJumpBar) ext.removeJumpBar();
       if (ext.removeQuickToggles) ext.removeQuickToggles();
+      if (ext.removeQueryNav) ext.removeQueryNav();
       if (ext.removeSidebarTOC) ext.removeSidebarTOC();
       if (ext.updateDefinitionSidebar) ext.updateDefinitionSidebar();
       if (ext.globalDOMObserver) {
@@ -566,6 +569,16 @@ window.egovExt = window.egovExt || {};
       }
     }
 
+    // 検索語ナビ（?keyword= で開いたとき、検索語の件数・前へ／次へ）。span.query は他の機能のタスクが
+    // 外して付け直すので、件数はタスクの列の最後で数える
+    if (ext.setupQueryNav) {
+      try {
+        ext.setupQueryNav();
+      } catch (e) {
+        console.error("egov-ext: Error setting up query navigation:", e);
+      }
+    }
+
     lastAppliedBody = container;
     lastAppliedFirstLine = firstLawLine(container);
 
@@ -632,6 +645,8 @@ window.egovExt = window.egovExt || {};
     if ((changed.has('backref') || changed.has('definition')) && ext.applyKeyNav) ext.applyKeyNav();
     // 切り替えボタンの見た目（オン・オフ）を今の設定に合わせる（quickToggle がオフなら取り除く）
     if (ext.setupQuickToggles) ext.setupQuickToggles();
+    // 定義語の付け外しで span.query が付け直され、今の1件の印が外れることがあるので数え直す
+    if (ext.setupQueryNav) ext.setupQueryNav();
     return true;
   }
 
@@ -685,6 +700,8 @@ window.egovExt = window.egovExt || {};
           ext.setupScrollspy();
         }
       }
+      // 検索語の色を「消す」にしたら検索語ナビも出さない（戻したら出す）
+      if (changedKeys.includes('highlightControl') && ext.setupQueryNav) ext.setupQueryNav();
       if (onlyStyleChanged) return;
       if (applyPartialToggles(changedKeys.filter((key) => PARTIAL_KEYS.has(key)))) return;
     }
