@@ -260,6 +260,36 @@ async function main() {
     eq(add.filter(s => s.type !== 'same').map(s => [s.type, s.text]), [['added', '直ちに']]);
   });
 
+  await runTest('違う字: 漢数字と算用数字（「十二」と「１２」「三千」と「３，０００」）の違いは数えず、一致率を持つ', () => {
+    const C = coreWindow().egovExt.compare;
+    eq(['十二', '１２', '三千', '３，０００', '1万5千', '一万五千', '二〇二四', '百二十三'].map(C._numberKey),
+      ['12', '12', '3000', '3000', '15000', '15000', '2024', '123']);
+    const segs = C.diffAgainstBase('第十二条　委員は、二十四人以内とし、任期は三年とする。', '第１２条　委員は、２４人以内とし、任期は２年とする。', []);
+    eq(segs.filter(x => x.type !== 'same').map(x => [x.type, x.text]), [['removed', '三'], ['added', '２']], '任期の年数だけが違う');
+    assert.ok(segs.ratio > 0.9 && segs.ratio < 1, String(segs.ratio));
+    assert.strictEqual(C.diffAgainstBase('過料は、三千円とする。', '過料は、３，０００円とする。', []).ratio, 1, '数字の書き方だけの違いは同じ');
+    // 「，」を読点に使う自治体の列挙（「第１項，第２項」）は1つの数にしない
+    assert.strictEqual(C.diffAgainstBase('第１項、第２項', '第１項，第２項', []).ratio, 1);
+  });
+
+  await runTest('条をそろえる: 見出しがほぼ同じ（「又は」と「及び」の違いだけ）なら、条文の書きぶりが違っても同じ行にする', () => {
+    const w = coreWindow();
+    const C = w.egovExt.compare;
+    const notice = readDoc(w, grBody([
+      ['(趣旨)', '第1', 'この告示は、空家等に認定するための基準を定めるものとする。'],
+      ['(特定空家等又は管理不全空家等の認定)', '第2', '市長は、立入調査の結果及び協議会委員の意見を参考に認定するものとする。'],
+      ['(委員の任期)', '第3', '委員の任期は、2年とする。']
+    ]));
+    const rule = readDoc(w, grBody([
+      ['(趣旨)', '第1条', 'この基準は、空家等を認定する判断基準を定めるものとする。'],
+      ['(特定空家等及び管理不全空家等の認定)', '第2条', '認定方法は次のとおりとする。調査票の点数の合計が100点以上のものとする。'],
+      ['(委員の任命)', '第3条', '会長が指名する者をもって充てる。']
+    ]));
+    const rows = C.alignArticles([{ articles: notice }, { articles: rule }], 0);
+    eq(rows.map(r => r.cells.map(c => (c ? c[0].label : '－'))),
+      [['第１', '第１条'], ['第２', '第２条'], ['－', '第３条'], ['第３', '－']], '「委員の任期」と「委員の任命」は別の行（合わない条は、その例規の前の条の行の次）');
+  });
+
   await runTest('違う字: 書きぶりがまったく違う条は色を付けない（dissimilar）', () => {
     const C = coreWindow().egovExt.compare;
     const segs = C.diffAgainstBase('この条例の施行に関し必要な事項は、市長が別に定める。',
@@ -417,6 +447,44 @@ async function main() {
     doc.getElementById('cmp-expand').click();
     assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 90, '「すべて開く」で開ける');
     assert.ok(!doc.getElementById('cmp-status').textContent.includes('大きい表'), '開いたら断り書きを消す');
+  });
+
+  await runTest('比較表の画面: 条ごとに基準との一致率の札を出し、「違いのある行だけ」で同じ行を隠す', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const SAMPLE = [
+      { id: 'c1-a', title: '甲市条例', city: '甲市', prefecture: '某県', content: grBody([
+        ['（目的）', '第１条', 'この条例は、甲市の空家等の対策を定める。'],
+        ['（委員）', '第２条', '委員は、十二人以内とする。'],
+        ['（委任）', '第３条', 'この条例の施行に関し必要な事項は、市長が別に定める。']]) },
+      { id: 'c1-b', title: '乙町条例', city: '乙町', prefecture: '某県', content: grBody([
+        ['（目的）', '第１条', 'この条例は、乙町の空家等の対策を定める。'],
+        ['（委員）', '第２条', '委員は、１５人以内とする。'],
+        ['（委任）', '第３条', '罰則については、別表に掲げるとおりとし、過料を科す。']]) }
+    ];
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.fetch = async () => ({ ok: true, status: 200, json: async () => ({ response: { docs: SAMPLE } }) });
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
+    const doc = w.document;
+    assert.ok(html.includes('href="css/hint.css"'), '比較表の画面でも札の説明（ext.setHint）の見た目を読む');
+    const badgeOf = (cap) => Array.from(doc.querySelectorAll('tbody .cmp-row')).find(tr => tr.textContent.includes(cap)).querySelectorAll('td')[1].querySelector('.cmp-match');
+    assert.strictEqual(badgeOf('（目的）').textContent, '基準と同じ', '自治体名・市町の違いだけなら同じ');
+    assert.ok(/^一致 \d+%$/.test(badgeOf('（委員）').textContent), badgeOf('（委員）').textContent);
+    assert.ok(badgeOf('（委任）').textContent.includes('書きぶりが違う'), '書きぶりが違う条は札で控えめに知らせる');
+    assert.ok(badgeOf('（委任）').getAttribute('data-egov-hint').includes('色を付けていません'), '理由は札の説明に');
+    assert.strictEqual(doc.querySelector('.cmp-dissimilar'), null, '以前のオレンジの文は出さない');
+    assert.strictEqual(doc.querySelectorAll('tbody td.is-base .cmp-match').length, 0, '基準の列には札を出さない');
+    assert.ok(doc.getElementById('cmp-status').textContent.includes('違いのある行は 2行'), doc.getElementById('cmp-status').textContent);
+    // 違いのある行だけ
+    const only = doc.getElementById('cmp-onlydiff');
+    only.checked = true;
+    only.dispatchEvent(new w.Event('change'));
+    eq(Array.from(doc.querySelectorAll('tbody .cmp-cap-text')).map(e => e.textContent), ['（委員）', '（委任）']);
+    // 閉じた行にも札を出す
+    doc.getElementById('cmp-expand').click();
+    assert.ok(/^一致 \d+%$/.test(badgeOf('（委員）').textContent), '閉じた行にも一致率');
   });
 
   await runTest('背景処理: 比較表を押したタブと同じウィンドウの右隣に開き、送り元に返事をする', () => {

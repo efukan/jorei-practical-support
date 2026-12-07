@@ -265,50 +265,7 @@ body.egov-ext-dim-active a.egov-ext-dimmed-text {
   pointer-events: none !important;
 }
 
-/* ----- 3c. ボタンの説明（utils.js の ext.setHint） -----
-   拡張機能が置いたボタンにマウスを乗せると、約0.35秒で出す短い説明。
-   本文の吹き出し（白地）と見分けがつくよう、暗い地の小さな札にする */
-.egov-ext-hint {
-  position: fixed !important;
-  z-index: 2147483647 !important;
-  top: 0;
-  left: 0;
-  max-width: 360px !important;
-  box-sizing: border-box !important;
-  padding: 7px 11px !important;
-  border-radius: 6px !important;
-  background: rgba(32, 42, 48, 0.94) !important;
-  color: #ffffff !important;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif !important;
-  font-size: 12px !important;
-  font-weight: normal !important;
-  line-height: 1.55 !important;
-  letter-spacing: normal !important;
-  text-align: left !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22) !important;
-  pointer-events: none !important;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.12s ease, visibility 0s linear 0.12s;
-}
-
-.egov-ext-hint__head {
-  font-weight: bold !important;
-}
-
-.egov-ext-hint__head + .egov-ext-hint__line {
-  margin-top: 2px !important;
-}
-
-.egov-ext-hint.is-visible {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 0.12s ease;
-}
-
-@media print {
-  .egov-ext-hint { display: none !important; }
-}
+/* ----- 3c. ボタンの説明（utils.js の ext.setHint）は css/hint.css（条文比較表の画面と共通） ----- */
 
 /* ----- 4. 定義語ホバー辞書＆ハイライト (Defined Terms Highlight & Tooltip) ----- */
 

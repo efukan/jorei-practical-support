@@ -30,7 +30,8 @@
     allOpen: false,
     largeTable: false, // 大きい表なので閉じた状態で開いた
     showDiff: true,
-    onlyPartial: false
+    onlyPartial: false,
+    onlyDiff: false   // 違いのある行だけ
   };
 
   const $ = (id) => document.getElementById(id);
@@ -154,23 +155,85 @@
     return withLabels ? arts.map(a => a.text).join('\n') : arts[0].body;
   }
 
+  /** セルの条文を条番号付きで比べるか（どちらかが共通見出しで2条以上） */
+  function cellWithLabels(arts, baseArts, colIdx) {
+    return arts.length > 1 || (colIdx > 0 && !!baseArts && baseArts.length > 1);
+  }
+
+  /**
+   * 基準の例規の条と比べた差分（一致率 ratio と、書きぶりが違うか dissimilar を持つ）。並べ直すまで使い回す。
+   * 基準の列・どちらかに条が無いセルは null
+   */
+  function cellDiff(rowIdx, colIdx) {
+    const row = state.rows[rowIdx];
+    const arts = row && row.cells[colIdx];
+    const baseArts = row && row.cells[0];
+    if (colIdx === 0 || !arts || !baseArts) return null;
+    const key = `${rowIdx}:${colIdx}`;
+    let segs = state.diffCache.get(key);
+    if (!segs) {
+      const withLabels = cellWithLabels(arts, baseArts, colIdx);
+      const names = state.columns[0].names.concat(state.columns[colIdx].names);
+      segs = C.diffAgainstBase(cellText(baseArts, withLabels), cellText(arts, withLabels), names);
+      state.diffCache.set(key, segs);
+    }
+    return segs;
+  }
+
+  /** 行に違いがあるか（どれかの例規に条が無い、または基準と同じでない条がある） */
+  function rowDiffers(rowIdx) {
+    const row = state.rows[rowIdx];
+    if (row.cells.some(c => !c)) return true;
+    return row.cells.some((_, colIdx) => {
+      const segs = cellDiff(rowIdx, colIdx);
+      return segs && segs.ratio !== 1;
+    });
+  }
+
+  /** 基準との一致率の札（「同じ」「一致 92%」「一致 23%・書きぶりが違う」） */
+  function matchBadge(segs) {
+    if (!segs) return null;
+    const badge = el('span', 'cmp-match');
+    if (segs.ratio === null || segs.ratio === undefined) {
+      badge.textContent = '長いため比べていません';
+      badge.classList.add('is-unknown');
+      ext.setHint(badge, '条文が長く計算が重くなるため、基準と比べていません');
+      return badge;
+    }
+    if (segs.ratio === 1) {
+      badge.textContent = '基準と同じ';
+      badge.classList.add('is-same');
+      ext.setHint(badge, '基準の例規と同じ条文です（自治体名・「市」「町」・数字の書き方・読点の違いは数えません）');
+      return badge;
+    }
+    const pct = Math.floor(segs.ratio * 100);
+    if (segs.dissimilar) {
+      badge.textContent = `一致 ${pct}%・書きぶりが違う`;
+      badge.classList.add('is-dissimilar');
+      ext.setHint(badge, '基準の例規と同じ字の割合です。\n書きぶりが大きく違う（同じ字が4割未満）ため、違う字に色を付けていません');
+      return badge;
+    }
+    badge.textContent = `一致 ${pct}%`;
+    ext.setHint(badge, '基準の例規と同じ字の割合です（自治体名・「市」「町」・数字の書き方・読点の違いは数えません）');
+    return badge;
+  }
+
   function renderCellBody(td, arts, baseArts, colIdx, rowIdx) {
-    const withLabels = arts.length > 1 || (colIdx > 0 && baseArts && baseArts.length > 1);
+    const withLabels = cellWithLabels(arts, baseArts, colIdx);
     const box = el('div', 'cmp-art');
     if (!withLabels) {
       box.appendChild(el('span', 'cmp-art-label', arts[0].label));
       box.appendChild(document.createTextNode('　'));
     }
     const text = cellText(arts, withLabels);
-    if (state.showDiff && colIdx > 0 && baseArts) {
-      const key = `${rowIdx}:${colIdx}`;
-      let segs = state.diffCache.get(key);
-      if (!segs) {
-        const names = state.columns[0].names.concat(state.columns[colIdx].names);
-        segs = C.diffAgainstBase(cellText(baseArts, withLabels), text, names);
-        state.diffCache.set(key, segs);
-      }
-      if (segs.dissimilar) td.appendChild(el('div', 'cmp-dissimilar', '基準と書きぶりが大きく違うため、色を付けていません'));
+    const segs = cellDiff(rowIdx, colIdx);
+    const badge = matchBadge(segs);
+    if (badge) {
+      const line = el('div', 'cmp-match-line');
+      line.appendChild(badge);
+      td.appendChild(line);
+    }
+    if (state.showDiff && segs) {
       segs.forEach(seg => {
         if (seg.type === 'same') box.appendChild(document.createTextNode(seg.text));
         else box.appendChild(el(seg.type === 'added' ? 'ins' : 'del', null, seg.text));
@@ -259,6 +322,8 @@
         const labels = arts.map(a => a.label).join('・');
         const own = arts[0].caption && row.caption && C.normalizeCaption(arts[0].caption) !== row.captionKey ? ` ${displayCaption(arts[0].caption)}` : '';
         td.appendChild(el('span', 'cmp-label', labels + own));
+        const badge = matchBadge(cellDiff(rowIdx, colIdx));
+        if (badge) td.appendChild(badge);
       } else {
         const own = arts[0].caption && row.caption && C.normalizeCaption(arts[0].caption) !== row.captionKey ? displayCaption(arts[0].caption) : '';
         if (own) td.appendChild(el('div', 'cmp-own-caption', own));
@@ -280,14 +345,20 @@
     table.appendChild(buildHeader());
     const tbody = el('tbody');
     let shown = 0;
+    let differing = 0;
     state.rows.forEach((row, idx) => {
+      const differs = rowDiffers(idx);
+      if (differs) differing++;
       if (state.onlyPartial && row.cells.every(Boolean)) return;
+      if (state.onlyDiff && !differs) return;
       tbody.appendChild(buildRow(row, idx));
       shown++;
     });
     if (shown === 0) {
       const tr = el('tr');
-      const td = el('td', 'cmp-empty-msg', 'すべての例規にそろっている条だけでした。');
+      const td = el('td', 'cmp-empty-msg', state.onlyDiff && !state.onlyPartial
+        ? 'どの行も基準の例規と同じでした。'
+        : 'すべての例規にそろっている条だけでした。');
       td.colSpan = state.columns.length + 1;
       tr.appendChild(td);
       tbody.appendChild(tr);
@@ -305,7 +376,7 @@
       if (d.id === state.baseId) opt.selected = true;
       select.appendChild(opt);
     });
-    $('cmp-status').textContent = `${state.docs.length}件の例規を ${state.rows.length}行にそろえました。` +
+    $('cmp-status').textContent = `${state.docs.length}件の例規を ${state.rows.length}行にそろえました（違いのある行は ${differing}行）。` +
       (state.largeTable && !state.allOpen && state.open.size === 0
         ? '大きい表なので、条文は閉じています（行の見出しか「すべて開く」で開けます）。' : '');
   }
@@ -395,6 +466,7 @@
     $('cmp-base').addEventListener('change', (e) => setBase(e.target.value));
     $('cmp-diff').addEventListener('change', (e) => { state.showDiff = e.target.checked; $('cmp-legend').hidden = !state.showDiff; render(); });
     $('cmp-partial').addEventListener('change', (e) => { state.onlyPartial = e.target.checked; render(); });
+    $('cmp-onlydiff').addEventListener('change', (e) => { state.onlyDiff = e.target.checked; render(); });
     $('cmp-expand').addEventListener('click', () => {
       state.allOpen = !state.allOpen;
       state.open = new Set();

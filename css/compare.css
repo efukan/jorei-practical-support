@@ -288,11 +288,28 @@ main {
   font-size: 12px;
 }
 
-.cmp-dissimilar {
+.cmp-match-line {
   margin-bottom: 2px;
-  color: #9a6700;
-  font-size: 11px;
 }
+
+/* 基準との一致率の札。目立たせすぎない（書きぶりが違う条が多い告示どうしでも、うるさくならないように） */
+.cmp-match {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f1f3f5;
+  color: var(--cmp-muted);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.cmp-label + .cmp-match { margin-left: 8px; }
+
+.cmp-match.is-same { background: #e8f5ee; color: #1f7a4d; }
+
+.cmp-match.is-dissimilar { background: #fbf3e6; color: #8a5a00; }
 
 .cmp-art {
   font-family: var(--cmp-font);

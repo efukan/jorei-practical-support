@@ -22,6 +22,13 @@ window.egovExt = window.egovExt || {};
   /** 見出しの似ている度合い・条文の似ている度合いが、この値以上なら同じ行に置く */
   compare.SIMILARITY_THRESHOLD = 0.5;
 
+  /**
+   * 見出しだけでこの値以上似ていれば、条文の書きぶりが違っても同じ行に置く
+   * （「特定空家等又は管理不全空家等の認定」と「特定空家等及び管理不全空家等の認定」で約0.8。
+   * 「市の責務」と「市民の責務」は約0.7で、別の行のまま）
+   */
+  compare.CAPTION_MATCH_THRESHOLD = 0.8;
+
   /** 条文の差分を取る字数の上限（字数の積）。これを超える条は色を付けない（計算が重くなるため） */
   const DIFF_CELL_LIMIT = 4000000;
 
@@ -271,8 +278,10 @@ window.egovExt = window.egovExt || {};
           if (r.cells[docIdx]) return;
           const textSim = compare.similarity(g.grams, r.grams);
           const capSim = g.captionGrams && r.captionGrams ? compare.similarity(g.captionGrams, r.captionGrams) : null;
-          // 見出しが両方にあれば見出しと条文を半々で、どちらかに無ければ条文だけで見る
-          const score = capSim === null ? textSim : (capSim + textSim) / 2;
+          // 見出しが両方にあれば見出しと条文を半々で、どちらかに無ければ条文だけで見る。
+          // 見出しがほぼ同じ（「又は」と「及び」の違いだけ等）なら、条文が違っても見出しの似ている度合いで置く
+          let score = capSim === null ? textSim : (capSim + textSim) / 2;
+          if (capSim !== null && capSim >= compare.CAPTION_MATCH_THRESHOLD) score = Math.max(score, capSim);
           if (score >= bestScore) {
             best = r;
             bestScore = score;
@@ -314,8 +323,46 @@ window.egovExt = window.egovExt || {};
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
+  /** 数の並び（算用数字・漢数字。「1,000」「１，０００」の桁区切りを含む） */
+  const NUMBER_RUN_REGEX = /(?:[0-9０-９]{1,3}(?:[,，][0-9０-９]{3})+|[0-9０-９〇一二三四五六七八九十百千万億兆])+/g;
+  const DIGIT_VALUE = { '〇': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+  const SMALL_UNIT = { '十': 10, '百': 100, '千': 1000 };
+  const LARGE_UNIT = { '万': 1e4, '億': 1e8, '兆': 1e12 };
+
   /**
-   * 差分の単位に分ける。自治体名は1つの単位（どの自治体名も同じとみなす）、それ以外は1字ずつ。
+   * 数の並びを、比べるための値にする。漢数字・算用数字・その混ざったもの（「1万5千」）を同じ値にそろえる。
+   * 単位（十・百・千・万）の無い並びは、1字ずつの数字（「二〇二四」→ 2024、「一二」→ 12）。
+   * @param {string} run
+   * @returns {string}
+   */
+  function numberKey(run) {
+    const s = run.normalize('NFKC').replace(/,/g, '');
+    const digit = (ch) => (/[0-9]/.test(ch) ? Number(ch) : DIGIT_VALUE[ch]);
+    if (!/[十百千万億兆]/.test(s)) return Array.from(s).map(digit).join('');
+    let total = 0;
+    let section = 0;
+    let cur = null;
+    for (const ch of s) {
+      const d = digit(ch);
+      if (d !== undefined) {
+        cur = (cur || 0) * 10 + d;
+      } else if (SMALL_UNIT[ch]) {
+        section += (cur === null ? 1 : cur) * SMALL_UNIT[ch];
+        cur = null;
+      } else if (LARGE_UNIT[ch]) {
+        section += cur || 0;
+        total += (section || 1) * LARGE_UNIT[ch];
+        section = 0;
+        cur = null;
+      }
+    }
+    return String(total + section + (cur || 0));
+  }
+  compare._numberKey = numberKey;
+
+  /**
+   * 差分の単位に分ける。自治体名は1つの単位（どの自治体名も同じとみなす）、数の並びも1つの単位
+   * （「十二」と「１２」、「三千」と「３，０００」を同じとみなす）、それ以外は1字ずつ。
    * 「市」「町」「村」「区」は互いに同じ、「，」「．」は「、」「。」と同じとみなす。
    */
   function tokenize(text, names) {
@@ -324,7 +371,7 @@ window.egovExt = window.egovExt || {};
     const re = list.length ? new RegExp(list.map(escapeRegExp).join('|'), 'g') : null;
     const s = String(text || '');
     let pos = 0;
-    const pushChars = (str) => {
+    const pushPlain = (str) => {
       for (const ch of str) {
         let k = ch.normalize('NFKC');
         if (/^[市町村区]$/.test(k)) k = '〓市';
@@ -332,6 +379,17 @@ window.egovExt = window.egovExt || {};
         else if (k === '.') k = '。';
         tokens.push({ t: ch, k });
       }
+    };
+    const pushChars = (str) => {
+      let at = 0;
+      NUMBER_RUN_REGEX.lastIndex = 0;
+      let m;
+      while ((m = NUMBER_RUN_REGEX.exec(str)) !== null) {
+        pushPlain(str.slice(at, m.index));
+        tokens.push({ t: m[0], k: `〓数${numberKey(m[0])}` });
+        at = m.index + m[0].length;
+      }
+      pushPlain(str.slice(at));
     };
     if (re) {
       let m;
@@ -351,15 +409,25 @@ window.egovExt = window.egovExt || {};
    * @param {string} base
    * @param {string} other
    * @param {string[]} [names] - 自治体名（両方の例規の分）
-   * @returns {{ text: string, type: 'same'|'added'|'removed' }[]} other の字の並びに、base にしか無い字（removed）を挟んだもの
+   * @returns {{ text: string, type: 'same'|'added'|'removed' }[]} other の字の並びに、base にしか無い字（removed）を挟んだもの。
+   *   配列の ratio に一致率（0〜1。同じ単位の数 ÷ 長いほうの単位の数。長すぎて比べなかったときは null）、
+   *   dissimilar に書きぶりがまったく違うか（色を付けていない）を持つ
    */
   compare.diffAgainstBase = function(base, other, names) {
     const a = tokenize(base, names);
     const b = tokenize(other, names);
     const n = a.length;
     const m = b.length;
-    if (m === 0) return [];
-    if (n === 0 || n * m > DIFF_CELL_LIMIT) return [{ text: String(other || ''), type: 'same' }];
+    if (m === 0) {
+      const empty = [];
+      empty.ratio = n === 0 ? 1 : 0;
+      return empty;
+    }
+    if (n === 0 || n * m > DIFF_CELL_LIMIT) {
+      const unknown = [{ text: String(other || ''), type: 'same' }];
+      unknown.ratio = n === 0 ? 0 : null;
+      return unknown;
+    }
 
     // dp[i][j] = a[i..], b[j..] の最長共通部分列の長さ（1次元の配列に詰める）
     const w = m + 1;
@@ -396,12 +464,17 @@ window.egovExt = window.egovExt || {};
     while (j < m) push(b[j++].t, 'added');
     // 同じ字が少ない（書きぶりがまったく違う）ときは、ほぼ全体に色が付くだけで読みにくいので色を付けない
     const common = dp[0];
-    if (common / Math.max(n, m) < compare.DIFF_MIN_COMMON) {
+    // 一致率は「書きぶりが違う」の判定と同じ割合にする（表示の％と判定がずれないように）
+    const ratio = common / Math.max(n, m);
+    if (ratio < compare.DIFF_MIN_COMMON) {
       const whole = [{ text: String(other || ''), type: 'same' }];
       whole.dissimilar = true;
+      whole.ratio = ratio;
       return whole;
     }
-    return tidyDiff(segs);
+    const tidy = tidyDiff(segs);
+    tidy.ratio = ratio;
+    return tidy;
   };
 
   /** 基準と同じ字がこの割合より少ない条は、差分の色を付けない */

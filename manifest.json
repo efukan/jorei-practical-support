@@ -25,7 +25,7 @@
   "content_scripts": [
     {
       "matches": ["*://jorei.slis.doshisha.ac.jp/*"],
-      "css": ["css/style.css"],
+      "css": ["css/style.css", "css/hint.css"],
       "js": [
         "js/utils.js",
         "js/horizontal.js",
