@@ -316,9 +316,10 @@ async function main() {
     const caps = Array.from(doc.querySelectorAll('tbody .cmp-cap-text')).map(s => s.textContent);
     assert.ok(caps.includes('（設置）'), caps.join(' '));
 
-    // 行を開くと条文と違う字の印が出る
-    const row = Array.from(doc.querySelectorAll('tbody .cmp-row')).find(tr => tr.textContent.includes('（目的）'));
-    row.querySelector('.cmp-toggle').click();
+    // 普通の大きさの表は、開いたときに条文を全部開いておき、違う字の印も出す
+    assert.ok(Array.from(doc.querySelectorAll('tbody .cmp-row')).every(tr => tr.classList.contains('is-open')), '最初から全部開く');
+    assert.strictEqual(doc.getElementById('cmp-expand').textContent, 'すべて閉じる');
+    assert.ok(!doc.getElementById('cmp-status').textContent.includes('大きい表'));
     const opened = Array.from(doc.querySelectorAll('tbody .cmp-row')).find(tr => tr.textContent.includes('（目的）'));
     assert.ok(opened.classList.contains('is-open'));
     assert.ok(opened.querySelectorAll('.cmp-art').length === 3);
@@ -382,9 +383,8 @@ async function main() {
     w.eval(fs.readFileSync(path.join(ROOT, 'js/compare.js'), 'utf8'));
     for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
     const doc = w.document;
-    doc.getElementById('cmp-expand').click();
     const first = calls;
-    assert.ok(first > 0);
+    assert.ok(first > 0, '最初から全部開いているので、開いたときに計算する');
     const toggle = () => Array.from(doc.querySelectorAll('.cmp-toggle')).find(b => b.textContent.includes('（目的）'));
     toggle().click(); // 閉じる（すべて開くを解く）
     toggle().click(); // 開く
@@ -392,8 +392,31 @@ async function main() {
     const sel = doc.getElementById('cmp-base');
     sel.value = 'c1-b';
     sel.dispatchEvent(new w.Event('change'));
-    doc.getElementById('cmp-expand').click();
+    doc.getElementById('cmp-expand').click(); // 開く（「目的」の行の開け閉めで「すべて開く」は解けている）
     assert.ok(calls > first, '基準を替えたら計算し直す');
+  });
+
+  await runTest('比較表の画面: 大きい表（80行・8万字を超える）は、条文を閉じた状態で開き、そのことを書く', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const many = (n) => Array.from({ length: n }, (_, i) => [`（見出し${i + 1}）`, `第${i + 1}条`, `第${i + 1}条の本文である。`]);
+    const SAMPLE = [
+      { id: 'c1-a', title: '甲市大きい条例', city: '甲市', prefecture: '某県', content: grBody(many(90)) },
+      { id: 'c1-b', title: '乙市大きい条例', city: '乙市', prefecture: '某県', content: grBody(many(90)) }
+    ];
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.fetch = async () => ({ ok: true, status: 200, json: async () => ({ response: { docs: SAMPLE } }) });
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    for (let i = 0; i < 50 && !w.document.querySelector('.cmp-table'); i++) await wait(10);
+    const doc = w.document;
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row').length, 90);
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 0, '大きい表は閉じておく');
+    assert.ok(doc.getElementById('cmp-status').textContent.includes('大きい表なので、条文は閉じています'));
+    assert.strictEqual(doc.getElementById('cmp-expand').textContent, 'すべて開く');
+    doc.getElementById('cmp-expand').click();
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 90, '「すべて開く」で開ける');
+    assert.ok(!doc.getElementById('cmp-status').textContent.includes('大きい表'), '開いたら断り書きを消す');
   });
 
   await runTest('背景処理: 比較表を押したタブと同じウィンドウの右隣に開き、送り元に返事をする', () => {

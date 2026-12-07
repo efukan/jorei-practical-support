@@ -13,6 +13,12 @@
   const C = ext.compare;
   const ORIGIN = 'https://jorei.slis.doshisha.ac.jp';
   const ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+  /**
+   * 開いたときに条文を全部開いておく表の大きさの上限。これを超える大きい表は、見出しだけの閉じた状態で開く
+   * （2026-12-07 に実データで計測。情報公開条例8件は55行・約6.8万字で開く。市税条例は183行・2件で約10万字、
+   * 8件で約60万字あり、全部開くと縦に長すぎて見渡せない。差分の計算は60万字でも約0.6秒）
+   */
+  const OPEN_ALL_LIMIT = { rows: 80, chars: 80000 };
 
   const state = {
     docs: [],        // 表の列の元の並び
@@ -22,6 +28,7 @@
     open: new Set(), // 開いている行（行の番号）
     diffCache: new Map(), // 'row:col' → 差分（並べ直すまで使い回す。行を開け閉めするたびに計算し直さない）
     allOpen: false,
+    largeTable: false, // 大きい表なので閉じた状態で開いた
     showDiff: true,
     onlyPartial: false
   };
@@ -103,8 +110,26 @@
     state.columns = base ? [base].concat(state.docs.filter(d => d !== base)) : [];
     state.rows = C.alignArticles(state.columns, 0);
     state.open = new Set();
-    state.allOpen = false;
     state.diffCache = new Map();
+  }
+
+  /** 表の条文の字数の合計 */
+  function tableChars(rows) {
+    let chars = 0;
+    rows.forEach(r => r.cells.forEach(arts => {
+      if (arts) arts.forEach(a => { chars += a.text.length; });
+    }));
+    return chars;
+  }
+
+  /**
+   * 開いたとき（と例規を外したとき）の開け閉め。普通の表は条文を全部開き、大きい表は閉じておく。
+   * 基準を替えたときは、利用者が選んだ開け閉めをそのまま使う
+   */
+  function applyDefaultOpen() {
+    state.largeTable = state.rows.length > OPEN_ALL_LIMIT.rows || tableChars(state.rows) > OPEN_ALL_LIMIT.chars;
+    state.allOpen = !state.largeTable;
+    state.open = new Set();
   }
 
   function el(tag, className, text) {
@@ -280,7 +305,9 @@
       if (d.id === state.baseId) opt.selected = true;
       select.appendChild(opt);
     });
-    $('cmp-status').textContent = `${state.docs.length}件の例規を ${state.rows.length}行にそろえました。`;
+    $('cmp-status').textContent = `${state.docs.length}件の例規を ${state.rows.length}行にそろえました。` +
+      (state.largeTable && !state.allOpen && state.open.size === 0
+        ? '大きい表なので、条文は閉じています（行の見出しか「すべて開く」で開けます）。' : '');
   }
 
   function setBase(id) {
@@ -293,6 +320,7 @@
     state.docs = state.docs.filter(d => d.id !== id);
     writeIds(state.docs.map(d => d.id));
     realign();
+    applyDefaultOpen();
     render();
   }
 
@@ -356,6 +384,7 @@
     }
     state.baseId = state.docs[0].id;
     realign();
+    applyDefaultOpen();
 
     $('cmp-toolbar').hidden = false;
     $('cmp-legend').hidden = false;
@@ -377,7 +406,7 @@
   }
 
   // テスト用の公開
-  ext.compareView = { formatReikiNumber, readIds, toDoc, state, realign, render };
+  ext.compareView = { formatReikiNumber, readIds, toDoc, state, realign, applyDefaultOpen, render, OPEN_ALL_LIMIT };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
