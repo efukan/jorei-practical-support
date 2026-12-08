@@ -1,0 +1,127 @@
+{
+ "name": "jorei-himotoki-promo",
+ "W": 1920, "H": 1080, "fps": 60,
+ "VW": 1360, "VH": 800,
+ "xfade": 0.8,
+ "cursorSize": 22,
+ "cursor0": [1100, 300],
+ "ringR": 15,
+ "host": "jorei.slis.doshisha.ac.jp",
+ "markColor": "#195872",
+ "markHalo": "rgba(25, 88, 114, .14)",
+ "mark": { "pad": 5, "r": 4, "dim": 0.18, "lead": 0.5, "out": 0.3 },
+ "dev": { "x": 640, "y": 200, "scale": 0.905, "tb": 46, "viewLeft": 590, "viewFade": 18 },
+ "cap": { "x": 84, "y": 540, "kick": 26, "brand": 30, "h1": 56, "sub": 25, "gapTitle": 26, "gapSub": 22,
+  "inDelay": 0.12, "stagger": 0.09, "inDur": 0.75, "rise": 30, "outDur": 0.35,
+  "glyph": 720, "glyphX": -70, "glyphY": 250, "glyphDrift": 6, "firstStatic": true, "chk": 27 },
+ "scenes": [
+  {
+   "key": "tidy", "num": "01", "brand": true, "kick": "整える",
+   "title": ["画面はそのままで、", "読みやすく"], "sub": [],
+   "color": "#195872", "glyph": "整", "path": "/reiki/c2607-162019-55743715",
+   "dur": 12.4,
+   "states": [
+    { "t": 0, "shot": 0 },
+    { "t": 2.7, "shot": 1, "fade": 0.5 },
+    { "t": 4.1, "shot": 2, "fade": 0.4 },
+    { "t": 5.5, "shot": 3, "fade": 0.4 },
+    { "t": 6.9, "shot": 4, "fade": 0.4 },
+    { "t": 8.3, "shot": 5, "fade": 0.4 }
+   ],
+   "moves": [], "clicks": [], "cursor": false,
+   "marks": [
+    { "t": 3.1, "box": "layout", "lead": 0.35, "out": 0.75, "dim": 0, "pad": 5 },
+    { "t": 4.45, "box": "dim", "lead": 0.35, "out": 0.75, "dim": 0, "pad": 4 },
+    { "t": 5.85, "box": "conjunction", "lead": 0.35, "out": 0.75, "dim": 0, "pad": 4 },
+    { "t": 7.25, "box": "definition", "lead": 0.35, "out": 0.75, "dim": 0, "pad": 4 },
+    { "t": 8.65, "box": "refs", "lead": 0.35, "out": 0.75, "dim": 0, "pad": 4 },
+    { "t": 10.3, "box": "toggles", "lead": 0.4, "out": 1.6, "dim": 0, "pad": 5 }
+   ],
+   "cam": [
+    { "t": 2.1, "m": 0.9, "z": 1.45, "fx": 750, "fy": 395, "px": 1255, "py": 540 }
+   ],
+   "checks": [
+    { "text": "字下げを整え、字を縦にそろえる", "t": 2.7 },
+    { "text": "括弧書きを薄く", "t": 4.1 },
+    { "text": "接続詞を色分け", "t": 5.5 },
+    { "text": "定義語に下線", "t": 6.9 },
+    { "text": "参照先・引用した法令に印", "t": 8.3 },
+    { "text": "ヘッダーのボタンで切り替え", "t": 10.2 }
+   ],
+   "sounds": [2.7, 4.1, 5.5, 6.9, 8.3]
+  },
+  {
+   "key": "law", "num": "02", "kick": "国の法令",
+   "title": ["国の法令の条文も、", "その場に出る"],
+   "sub": ["引用された「◯◯法第◯条」に", "マウスを乗せるだけ"],
+   "color": "#1d6545", "glyph": "法", "path": "/reiki/c2607-162019-55743715",
+   "dur": 5.8,
+   "states": [ { "t": 0, "shot": 0 }, { "t": 1.5, "shot": 1, "fade": 0.3 } ],
+   "moves": [ { "t": 1.2, "m": 0.7, "to": "shot:1" } ],
+   "clicks": [],
+   "marks": [
+    { "t": 1.3, "box": "word", "out": 0.25, "pad": 4 },
+    { "t": 2.0, "box": "head", "lead": 0.35, "out": 1.4, "pad": 3, "dim": 0 }
+   ],
+   "cam": [ { "t": 0, "m": 0, "z": 1.9, "fx": 555, "fy": 465, "px": 1255, "py": 540 } ],
+   "cursor0": [720, 215]
+  },
+  {
+   "key": "deleg", "num": "03", "kick": "委任先の規則",
+   "title": ["「規則で定める」の", "先を、その場で"],
+   "sub": ["押すと、委任を受けている", "施行規則の条が出る"],
+   "color": "#9a3a26", "glyph": "委", "path": "/reiki/c2607-162019-55743715",
+   "dur": 6.0,
+   "states": [ { "t": 0, "shot": 0 }, { "t": 1.6, "shot": 1, "fade": 0.3 } ],
+   "moves": [ { "t": 1.2, "m": 0.7, "to": "shot:1" } ],
+   "clicks": [1.3],
+   "marks": [
+    { "t": 1.3, "box": "word", "out": 0.25 },
+    { "t": 2.1, "box": "head", "lead": 0.35, "out": 1.4, "pad": 3, "dim": 0 }
+   ],
+   "cam": [ { "t": 0, "m": 0, "z": 1.75, "fx": 740, "fy": 345, "px": 1255, "py": 540 } ],
+   "cursor0": [1060, 590]
+  },
+  {
+   "key": "backref", "num": "04", "kick": "参照元",
+   "title": ["この条を、どこから", "参照しているか"],
+   "sub": ["左の「↩3」に乗せると一覧、", "行に乗せると、その条文"],
+   "color": "#4a3b8f", "glyph": "参", "path": "/reiki/c2607-162019-55743715",
+   "dur": 7.4,
+   "states": [ { "t": 0, "shot": 0 }, { "t": 1.45, "shot": 1, "fade": 0.3 }, { "t": 3.3, "shot": 2, "fade": 0.3 } ],
+   "moves": [ { "t": 1.2, "m": 0.7, "to": "shot:1" }, { "t": 3.05, "m": 0.7, "to": "shot:2" } ],
+   "clicks": [],
+   "marks": [
+    { "t": 1.3, "box": "button", "out": 0.25, "pad": 4 },
+    { "t": 3.15, "box": "item", "out": 0.25, "pad": 2 },
+    { "t": 3.8, "box": "head", "lead": 0.35, "out": 1.4, "pad": 3, "dim": 0 }
+   ],
+   "cam": [ { "t": 0, "m": 0, "z": 1.55, "fx": 690, "fy": 415, "px": 1255, "py": 540 } ],
+   "cursor0": [340, 290]
+  },
+  {
+   "key": "compare", "num": "05", "kick": "条文比較表",
+   "title": ["他の自治体と、", "条ごとに比べる"],
+   "sub": ["条の番号が違っても見出しで並べ、", "基準の例規と違う字に色"],
+   "color": "#24548a", "glyph": "比", "host": "", "path": "compare.html", "extPage": true,
+   "dur": 7.4,
+   "states": [ { "t": 0, "shot": 0 }, { "t": 1.55, "shot": 1, "fade": 0.35 } ],
+   "moves": [ { "t": 1.2, "m": 0.7, "to": "shot:1" } ],
+   "clicks": [1.3],
+   "marks": [
+    { "t": 1.3, "box": "expand", "out": 0.25, "pad": 3 },
+    { "t": 2.4, "box": "label", "lead": 0.35, "out": 1.5, "pad": 4, "dim": 0 },
+    { "t": 3.3, "box": "diff", "lead": 0.35, "out": 2.4, "pad": 4, "dim": 0 }
+   ],
+   "cam": [ { "t": 0, "m": 0, "z": 1.18, "fx": 650, "fy": 377, "px": 1255, "py": 540 } ],
+   "cursor0": [1060, 130]
+  }
+ ],
+ "end": {
+  "dur": 3.4, "color": "#195872", "wipe": 0.7, "devOut": 0.6, "inDelay": 0.35,
+  "icon": 150, "name": 72, "rule": 600, "tag": 32, "noteSize": 22, "gap": 30,
+  "tagline": "条例Webアーカイブデータベースで使う Chrome 拡張機能・無料",
+  "note": "条例Webアーカイブデータベースの運営者が提供・公認するものではありません"
+ },
+ "music": true
+}
