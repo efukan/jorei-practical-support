@@ -628,6 +628,38 @@ window.egovExt = window.egovExt || {};
   }
 
   /**
+   * 条の行のうち、引用された項・号に当たる行を返す。
+   * 項・号は構造索引（local_ref.js の buildIndex）で読む。条の頭の行が第１項、「２　」で始まる行から第２項、
+   * 「(1)」「一」で始まる行が号（号の細分は号に含める）。項だけの引用はその項の行すべて、号の引用はその号の行。
+   * 以前は「第１項」の字を含む行（「第１項の規定による申出」）に色を付け、条の頭の行（第１項）には付けていなかった。
+   * @param {Element[]} lines - 条の行（条の頭の行から、文書順）
+   * @param {string} [paraNum] - 算用数字（'1'）
+   * @param {string} [itemNum] - 算用数字（'2'）
+   * @returns {Set<Element>}
+   */
+  function findTargetClauseRows(lines, paraNum, itemNum) {
+    const result = new Set();
+    const internals = ext._localRefInternals;
+    if ((!paraNum && !itemNum) || !internals || !lines.length) return result;
+    // 「条」の字の無い要綱等（「第１　…」）は、条を読み直す
+    const firstArticle = (index) => (index.realms.get('m') || [])[0];
+    const article = firstArticle(internals.buildIndex(lines)) ||
+      firstArticle(internals.buildIndex(lines, { bareArticles: true }));
+    if (!article) return result;
+    const paraNo = paraNum ? internals.parseNum(String(paraNum)) : 1;
+    const para = article.paras.find(p => p.num === paraNo);
+    if (!para) return result;
+    if (!itemNum) {
+      para.rows.forEach(row => result.add(row.el));
+      return result;
+    }
+    const itemKey = internals.numKey(String(itemNum), '');
+    const item = para.items.find(it => it.key === itemKey);
+    if (item) item.rows.forEach(row => result.add(row.el));
+    return result;
+  }
+
+  /**
    * doc.content (HTML) から対象条文（見出し＋項＋号）を抽出する
    * @param {string} contentHtml 
    * @param {string} articleKey - 正規化条番号 (例: '2', '2-2')
@@ -731,6 +763,7 @@ window.egovExt = window.egovExt || {};
         articleContainer.appendChild(capDiv);
       }
 
+      const rows = [];
       for (let i = startIdx; i < candidates.length; i++) {
         const el = candidates[i];
         const text = el.textContent ? el.textContent.trim() : '';
@@ -745,26 +778,15 @@ window.egovExt = window.egovExt || {};
         }
 
         const clone = el.cloneNode(true);
-
-        // 特定の項や号の特定ハイライト
-        if (paraNum || itemNum) {
-          const isTargetPara = paraNum && (
-            text.startsWith(paraNum) ||
-            (ext.toFullWidthArabic && text.startsWith(ext.toFullWidthArabic(paraNum))) ||
-            text.includes(`第${paraNum}項`)
-          );
-          const isTargetItem = itemNum && (
-            text.includes(`第${itemNum}号`) ||
-            (ext.arabicToKanji && text.startsWith(ext.arabicToKanji(itemNum)))
-          );
-
-          if (isTargetPara || isTargetItem) {
-            clone.classList.add('egov-ext-related-reiki-target-clause');
-          }
-        }
-
+        rows.push({ el, clone });
         articleContainer.appendChild(clone);
       }
+
+      // 引用された項・号の行に色を付ける
+      const targetRows = findTargetClauseRows(rows.map(r => r.el), paraNum, itemNum);
+      rows.forEach(r => {
+        if (targetRows.has(r.el)) r.clone.classList.add('egov-ext-related-reiki-target-clause');
+      });
 
       return articleContainer;
     } catch (e) {

@@ -29,7 +29,7 @@ global.NodeFilter = window.NodeFilter;
 global.DOMParser = window.DOMParser;
 
 // 必要なスクリプトをロード
-['utils.js', 'horizontal.js', 'half_to_full.js', 'dim.js', 'conjunction.js', 'indent.js', 'external_law.js', 'related_reiki.js', 'refer_popup.js', 'jump_toc.js'].forEach(file => {
+['utils.js', 'horizontal.js', 'half_to_full.js', 'dim.js', 'conjunction.js', 'indent.js', 'external_law.js', 'related_reiki.js', 'local_ref.js', 'refer_popup.js', 'jump_toc.js'].forEach(file => {
   const code = fs.readFileSync(path.join(ROOT, 'js', file), 'utf8');
   window.eval(code);
 });
@@ -950,9 +950,9 @@ async function main() {
     assert(extracted.textContent.includes('関係職員に出席を求めることができる'), '第2項が含まれること');
     assert(!extracted.textContent.includes('第三条'), '次の第3条は含まれないこと');
 
-    // 第2項の特定ハイライト
-    const targetClauses = extracted.querySelectorAll('.egov-ext-related-reiki-target-clause');
-    assert(targetClauses.length > 0, '第2項または第1号にハイライトクラスが付与されること');
+    // 第2項第1号の特定ハイライト（号の行だけ）
+    const targetClauses = [...extracted.querySelectorAll('.egov-ext-related-reiki-target-clause')].map(e => e.textContent.trim());
+    assert.deepStrictEqual(targetClauses, ['一　関係書類の提出'], '第2項第1号の行だけに色が付くこと');
 
     // プレビューDOMの構築
     const mockInfo = {
@@ -975,6 +975,42 @@ async function main() {
     const linkBtn = previewDOM.querySelector('.egov-ext-related-reiki-link-btn');
     assert(linkBtn, '例規全文を開くボタンが存在すること');
     assert.strictEqual(linkBtn.getAttribute('href'), '/reiki/c2607-280003-10547037');
+  });
+
+  runTest('別例規の吹き出しで、引用された項・号の行に色を付ける（「第１項」の字を含む行ではない）', () => {
+    const internals = ext._relatedReikiInternals;
+    // 富山県景観条例 第18条の形（第4項が「第１項の規定による申出」を含む）
+    const html = `
+      <div id="primaryInner2">
+        <p>（ふるさとの記念物の指定）</p>
+        <p>第１８条　知事は、地域の住民に親しまれ、…ふるさとの記念物として指定することができる。</p>
+        <p>２　知事は、ふるさとの記念物を指定しようとするときは、あらかじめ、富山県景観審議会の意見を聴かなければならない。</p>
+        <p>３　知事は、…当該建造物、遺跡、名勝地等の所有者又は権原に基づく占有者の同意を得なければならない。</p>
+        <p>４　知事は、ふるさとの記念物を指定したときは、第１項の規定による申出をした市町村長及び…に通知するとともに、その旨を告示しなければならない。</p>
+        <p>第１９条　次の条</p>
+      </div>`;
+    const marked = (para, item) => [...internals.extractArticleFromContent(html, '18', para, item)
+      .querySelectorAll('.egov-ext-related-reiki-target-clause')].map(e => e.textContent.trim().slice(0, 4));
+    assert.deepStrictEqual(marked('1', null), ['第１８条'], '第1項は条の頭の行');
+    assert.deepStrictEqual(marked('4', null), ['４　知事'], '第4項');
+    assert.deepStrictEqual(marked(null, null), [], '条だけの引用は色を付けない');
+    assert.deepStrictEqual(marked('5', null), [], '無い項は色を付けない');
+
+    // 号（第1項の号・第2項の号・号の細分）
+    const html2 = `
+      <div id="primaryInner2">
+        <p>第５条　次の各号に掲げる者は、…</p>
+        <p>(1)　第１号の者</p>
+        <p>(2)　第２号の者</p>
+        <p>ア　第２号の細分</p>
+        <p>２　前項第１号の者は、…</p>
+        <p>(1)　第２項第１号の者</p>
+      </div>`;
+    const marked2 = (para, item) => [...internals.extractArticleFromContent(html2, '5', para, item)
+      .querySelectorAll('.egov-ext-related-reiki-target-clause')].map(e => e.textContent.trim());
+    assert.deepStrictEqual(marked2(null, '2'), ['(2)　第２号の者', 'ア　第２号の細分'], '項の無い号の引用は第1項の号（細分を含む）');
+    assert.deepStrictEqual(marked2('2', '1'), ['(1)　第２項第１号の者'], '第2項第1号');
+    assert.deepStrictEqual(marked2('1', null).length, 4, '第1項は号を含む');
   });
 
   runTest('実自治体データに基づく他例規除外パターンの検証（公布日・改正注記・一般的言及・動詞連体形）', () => {
