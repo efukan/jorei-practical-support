@@ -147,6 +147,63 @@ body * {
   text-transform: uppercase;
 }
 
+/* 画面の頭の一言（設定がすぐ反映されること等） */
+.page-lead {
+  margin: -4px 4px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--md-sys-color-text-muted);
+}
+
+/* 見出しと、その横の一言の説明 */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 10px 0 2px 4px;
+}
+
+.section-head .section-title {
+  margin: 0;
+  font-size: 13px;
+  color: var(--md-sys-color-text-main);
+}
+
+.section-lead {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--md-sys-color-text-muted);
+}
+
+/* 実務支援ツールの中の組（条文を引く・移動する・比べる・残す） */
+.sub-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sub-group + .sub-group {
+  margin-top: 8px;
+}
+
+.sub-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 4px 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--md-sys-color-primary);
+}
+
+.sub-lead {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--md-sys-color-text-muted);
+}
+
 /* グリッド 2カラム化 */
 .settings-list {
   display: grid;
@@ -218,10 +275,37 @@ body * {
 }
 
 .setting-card .desc {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--md-sys-color-text-muted);
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.55;
+}
+
+/* 選択欄のカード（読書環境）は、選択欄を説明の下に置く（横に置くと説明が細い列に詰まる） */
+.setting-card.select-card {
+  flex-wrap: wrap;
+  align-content: flex-start; /* 横の列のカードが高いとき、選択欄が下へ離れないようにする */
+  row-gap: 8px;
+}
+
+.setting-card.select-card .card-left {
+  flex-basis: 100%;
+}
+
+.setting-card.select-card .styled-select {
+  margin-left: 42px; /* アイコン 32px ＋ 間 10px。説明の左端にそろえる */
+  align-self: flex-start;
+  min-width: 180px;
+}
+
+/* 添え書き（キー・通信・働く条件）。説明の本文と分けて、細い線の後ろに小さく出す */
+.setting-card .note {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--md-sys-color-text-muted);
+  border-left: 2px solid var(--md-sys-color-outline);
+  padding-left: 6px;
+  margin-top: 2px;
 }
 
 /* カスタム・スイッチ (標準 44px x 26px - Material 3 準拠) */
