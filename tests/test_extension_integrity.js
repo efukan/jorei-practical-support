@@ -469,6 +469,7 @@ async function main() {
         'package.json',
         'package-lock.json',
         'scripts/',
+        'promo/',
         'CHROMEWEBSTORE.md',
         '.claude/'
       ];
