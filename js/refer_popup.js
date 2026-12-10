@@ -479,8 +479,8 @@ window.egovExt = window.egovExt || {};
     document.body.addEventListener('focusout', (e) => {
       const from = e.target && e.target.closest ? e.target.closest('.egov-ext-local-ref, a[data-egov-local-target]') : null;
       if (!from) return;
-      const to = e.relatedTarget;
-      if (to && ext.tooltipEl && ext.tooltipEl.contains(to)) return;
+      // 吹き出しの中を押したときは閉じない（ext.isFocusStayingWithPopup）
+      if (ext.isFocusStayingWithPopup && ext.isFocusStayingWithPopup(e, ext.tooltipEl)) return;
       hoverIntent.leave();
     });
     document.addEventListener('keydown', (e) => {

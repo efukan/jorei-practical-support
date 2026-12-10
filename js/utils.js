@@ -1230,6 +1230,30 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
+   * 本文の印からフォーカスが外れたとき（focusout）、吹き出しを閉じずに残すべきかを返す。
+   *
+   * 印を一度押すと印にフォーカスが残り、その後に吹き出しの中のリンク（「e-Gov法令検索で確認する」等）を
+   * 押すと、押し下げた時点で印の focusout が起きる。ここで吹き出しを閉じると、押し上げた位置が
+   * 吹き出しの下の本文になってクリックが成り立たず、リンクが開かなかった。
+   * フォーカスの移り先が吹き出しの中のとき、または吹き出しの上にマウスがあるとき
+   * （押した所がフォーカスを受けない字でも）は残す。マウスで離れたときは mouseout の側で閉じる。
+   * @param {FocusEvent} e - focusout のイベント
+   * @param {HTMLElement|null} popupEl - 吹き出しの要素
+   * @returns {boolean}
+   */
+  ext.isFocusStayingWithPopup = function(e, popupEl) {
+    if (!popupEl) return false;
+    const to = e && e.relatedTarget;
+    if (to && (to === popupEl || (popupEl.contains && popupEl.contains(to)))) return true;
+    if (!popupEl.classList || !popupEl.classList.contains('visible')) return false;
+    try {
+      return !!(popupEl.matches && popupEl.matches(':hover'));
+    } catch (err) {
+      return false;
+    }
+  };
+
+  /**
    * ホバー意図（hover intent）を判定してポップアップの表示・非表示を制御するコントローラを生成する。
    *
    * リンクの上をマウスが通過しただけでポップアップが明滅するのを防ぐため表示を遅らせ、

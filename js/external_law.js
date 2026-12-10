@@ -1770,7 +1770,8 @@ window.egovExt = window.egovExt || {};
 
     document.addEventListener('focusout', (e) => {
       const target = e.target && e.target.closest ? e.target.closest('.egov-ext-law-ref') : null;
-      if (target) {
+      // 吹き出しの中のリンクを押したときに閉じると、リンクが開かない（ext.isFocusStayingWithPopup）
+      if (target && !(ext.isFocusStayingWithPopup && ext.isFocusStayingWithPopup(e, lawTooltipEl))) {
         hidePreview();
       }
     });

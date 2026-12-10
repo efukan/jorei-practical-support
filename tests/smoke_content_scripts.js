@@ -928,6 +928,30 @@ async function runAllChecks() {
     return '略称引用プレビューDOM生成（正式名ヘッダー、第1項条番号表示、号・号細分全角スペース）OK';
   });
 
+  await check('国の法令の印を押した後でも、吹き出しの「e-Gov法令検索で確認する」を押すときに吹き出しを閉じない', async () => {
+    const refAlias = Array.from(document.querySelectorAll('.egov-ext-law-ref')).find(el => el.dataset.rawLaw === '法');
+    assert(refAlias, '略称引用の印が存在する');
+    const tooltip = ext.lawPreviewTooltipEl;
+    if (!tooltip.classList.contains('visible')) {
+      refAlias.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 260));
+    }
+    assert(tooltip.classList.contains('visible'), '吹き出しが出ている');
+    const link = tooltip.querySelector('.egov-ext-law-preview-footer a');
+    assert(link, 'e-Gov法令検索へのリンクがある');
+
+    // 印にフォーカスがある状態で吹き出しのリンクを押す（フォーカスがリンクへ移る）
+    refAlias.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: link }));
+    assert(tooltip.classList.contains('visible'), 'フォーカスが吹き出しの中へ移るときは閉じない');
+
+    // 吹き出しの外へ移ったときは閉じる
+    refAlias.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }));
+    assert(!tooltip.classList.contains('visible'), 'フォーカスが吹き出しの外へ移るときは閉じる');
+
+    assert.strictEqual(ext.isFocusStayingWithPopup({ relatedTarget: null }, null), false, '吹き出しが無ければ残さない');
+    return 'focusout の移り先が吹き出しの中なら残し、外なら閉じる';
+  });
+
   await check('実例（第8条第2項）における前置詞混入テキストのハイライト自動補正とlaw_num優先検索', async () => {
     const l10 = document.getElementById('l10');
     assert(l10, '第8条第2項の実例要素 #l10 が存在する');

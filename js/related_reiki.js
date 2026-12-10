@@ -1074,7 +1074,8 @@ window.egovExt = window.egovExt || {};
 
       document.addEventListener('focusout', (e) => {
         const target = e.target && e.target.closest ? e.target.closest('.egov-ext-related-reiki-preview') : null;
-        if (target) {
+        // 吹き出しの中のボタン・リンクを押したときに閉じると、押しても動かない（ext.isFocusStayingWithPopup）
+        if (target && !(ext.isFocusStayingWithPopup && ext.isFocusStayingWithPopup(e, relatedReikiTooltipEl))) {
           hidePreview();
         }
       });
