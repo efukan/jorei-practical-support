@@ -1766,6 +1766,30 @@ async function main() {
     container.remove();
   });
 
+  // ---- 2026-12-20 の不具合の一覧の回帰テスト ----
+
+  runTest('国の法令: 本則に無い条番号は、附則の同じ番号や最初の段落で代わりに出さない', () => {
+    const parse = (xml) => new window.DOMParser().parseFromString(xml, 'text/xml');
+    const law = parse(`<Law><LawBody><LawTitle>架空法</LawTitle><MainProvision>
+      <Article Num="1"><ArticleTitle>第一条</ArticleTitle><Paragraph Num="1"><ParagraphSentence><Sentence>目的</Sentence></ParagraphSentence></Paragraph></Article>
+      <Article Num="2"><ArticleTitle>第二条</ArticleTitle><Paragraph Num="1"><ParagraphSentence><Sentence>定義</Sentence></ParagraphSentence></Paragraph></Article>
+      <Article Num="5:7"><ArticleTitle>第五条から第七条まで</ArticleTitle><Paragraph Num="1"><ParagraphSentence><Sentence>削除</Sentence></ParagraphSentence></Paragraph></Article>
+      <Article Num="8"><ArticleTitle>第八条</ArticleTitle><Paragraph Num="1"><ParagraphSentence><Sentence>雑則</Sentence></ParagraphSentence></Paragraph></Article>
+    </MainProvision><SupplProvision><Article Num="3"><ArticleTitle>第三条</ArticleTitle><Paragraph Num="1"><ParagraphSentence><Sentence>附則の経過措置</Sentence></ParagraphSentence></Paragraph></Article></SupplProvision></LawBody></Law>`);
+    const find = ext.findArticleElementInXml;
+    assert.strictEqual(find(law, '2', '第二条').getAttribute('Num'), '2');
+    assert.strictEqual(find(law, '3', '第三条'), null, '本則に無い第３条を附則の第３条で出している');
+    assert.strictEqual(find(law, '99', '第九十九条'), null, '見つからない条を最初の段落で出している');
+    assert.strictEqual(find(law, '6', '第六条').getAttribute('Num'), '5:7', '範囲で削られた条を見つけられない');
+    assert.strictEqual(find(law, '7', '第七条').getAttribute('Num'), '5:7');
+    assert.strictEqual(find(law, '7_2', '第七条の二'), null, '範囲の外の枝番を範囲に含めている');
+    assert.strictEqual(find(law, '4', '第四条'), null);
+
+    // 条の無い法令（本則が段落だけ）は、その段落を出す
+    const single = parse('<Law><LawBody><MainProvision><Paragraph Num="1"><ParagraphSentence><Sentence>単文</Sentence></ParagraphSentence></Paragraph></MainProvision></LawBody></Law>');
+    assert.strictEqual(find(single, '1', '第一条').tagName, 'Paragraph');
+  });
+
   console.log(`\n======================================================`);
   console.log(`全変換ロジック単体テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

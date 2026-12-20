@@ -624,37 +624,69 @@ window.egovExt = window.egovExt || {};
   function findArticleElementInXml(xmlDoc, articleNum, rawClause) {
     if (!xmlDoc) return null;
 
-    // 1. Article[Num="..."] による厳密一致
+    // 本文の「第５条」は国の法令の本則の条を指す（附則の条を引く書き方は検出していない）。
+    // 以前は本則に無い番号を附則の同じ番号の条で、それも無ければ法令の最初の段落で黙って出していた
+    const mainArticles = Array.from(xmlDoc.querySelectorAll('MainProvision Article'));
+
+    // 1. Article[Num="..."] による厳密一致（本則だけ）
     if (articleNum) {
-      // 本則優先
-      const mpTarget = xmlDoc.querySelector(`MainProvision Article[Num="${articleNum}"]`);
-      if (mpTarget) return mpTarget;
+      const exact = mainArticles.find(a => a.getAttribute('Num') === articleNum);
+      if (exact) return exact;
 
-      // 附則
-      const spTarget = xmlDoc.querySelector(`SupplProvision Article[Num="${articleNum}"]`);
-      if (spTarget) return spTarget;
-
-      const anyTarget = xmlDoc.querySelector(`Article[Num="${articleNum}"]`);
-      if (anyTarget) return anyTarget;
+      // 「第五条から第七条まで　削除」は Num="5:7" の1つの条として入っている
+      const target = parseXmlArticleNum(articleNum);
+      if (target) {
+        const range = mainArticles.find(a => {
+          const num = a.getAttribute('Num') || '';
+          const sep = num.indexOf(':');
+          if (sep < 0) return false;
+          const from = parseXmlArticleNum(num.slice(0, sep));
+          const to = parseXmlArticleNum(num.slice(sep + 1));
+          return from && to && compareArticleNums(from, target) <= 0 && compareArticleNums(target, to) <= 0;
+        });
+        if (range) return range;
+      }
     }
 
-    // 2. ArticleTitle によるテキスト一致フォールバック
+    // 2. ArticleTitle によるテキスト一致フォールバック（本則だけ）
     if (rawClause) {
       const cleanClause = rawClause.trim();
-      const articles = xmlDoc.querySelectorAll('Article');
-      for (let i = 0; i < articles.length; i++) {
-        const tEl = articles[i].querySelector(':scope > ArticleTitle');
+      for (let i = 0; i < mainArticles.length; i++) {
+        const tEl = mainArticles[i].querySelector(':scope > ArticleTitle');
         if (tEl && tEl.textContent.trim() === cleanClause) {
-          return articles[i];
+          return mainArticles[i];
         }
       }
     }
 
-    // 3. 単文法令（Articleタグがなく Paragraph のみ）の場合
-    const singlePara = xmlDoc.querySelector('MainProvision > Paragraph') || xmlDoc.querySelector('Paragraph');
-    if (singlePara) return singlePara;
+    // 3. 条の無い法令（本則が Paragraph だけ）のときだけ、その段落を出す。
+    //    条のある法令で番号が見つからないとき（削除・繰り下げ等）は「見つからない」とする
+    if (mainArticles.length === 0 && !xmlDoc.querySelector('Article')) {
+      return xmlDoc.querySelector('MainProvision > Paragraph') || xmlDoc.querySelector('Paragraph');
+    }
 
     return null;
+  }
+
+  /**
+   * XML の条番号（"252_2"）を数の並び（[252, 2]）にする。読めなければ null
+   * @param {string} num
+   * @returns {number[]|null}
+   */
+  function parseXmlArticleNum(num) {
+    if (!num || !/^\d+(?:_\d+)*$/.test(num)) return null;
+    return num.split('_').map(Number);
+  }
+
+  /** 条番号の並び（[5] < [5, 2] < [6]）を比べる */
+  function compareArticleNums(a, b) {
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      const x = i < a.length ? a[i] : -1;
+      const y = i < b.length ? b[i] : -1;
+      if (x !== y) return x - y;
+    }
+    return 0;
   }
 
   /**
@@ -751,6 +783,10 @@ window.egovExt = window.egovExt || {};
 
     // 条項表記の構築（本文表記 rawClause を優先し、必要なら項・号を補完）
     let clauseDisp = rawClause || artTitleText;
+    // 範囲でまとめて削られた条（Num="5:7"）は、引用された条が入る範囲を添える（本文は「削除」）
+    if (rawClause && artTitleText && (articleNode.getAttribute('Num') || '').includes(':')) {
+      clauseDisp = `${rawClause}（${artTitleText}）`;
+    }
     if (targetParaNum && !clauseDisp.includes('項')) {
       clauseDisp += ` 第${targetParaNum}項`;
     }
