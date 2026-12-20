@@ -81,10 +81,25 @@
       fl: 'id,title,city,prefecture,municipality_type,reiki_numbers,content',
       q: `id:(${ids.map(id => `"${id}"`).join(' OR ')})`
     });
-    const res = await ext.fetchWithRetry(`${ORIGIN}/api/reiki/select?${params.toString()}`);
+    // 8件の本文をまとめて取ると大きくなるので、時間切れを長めにする
+    const res = await ext.fetchWithRetry(`${ORIGIN}/api/reiki/select?${params.toString()}`, undefined, undefined, FETCH_DOCS_TIMEOUT_MS);
     if (!res.ok) throw new Error(`条例Webアーカイブから応答を得られませんでした（${res.status}）`);
     const data = await res.json();
     return (data && data.response && data.response.docs) || [];
+  }
+
+  /** 本文をまとめて取るときの時間切れ（ミリ秒） */
+  const FETCH_DOCS_TIMEOUT_MS = 30000;
+
+  /**
+   * 取得の失敗を比較表向けの文にする（ext.NETWORK_ERROR_MESSAGE 等は吹き出し向けの「もう一度マウスを当てて」なので使わない）
+   * @param {*} e
+   * @returns {string}
+   */
+  function failureText(e) {
+    if (e && e.egovTimeout) return '条例Webアーカイブから時間内に返事がありませんでした。';
+    if (e && e.egovNetworkError) return '通信に失敗しました。';
+    return e && e.message ? e.message : '';
   }
 
   function toDoc(raw) {
@@ -503,7 +518,13 @@
     return { numFound: response.numFound || 0, docs: response.docs || [] };
   }
 
-  const addState = { results: [], numFound: 0, busy: false, searchedFor: '' };
+  // pending: 読み込み中の例規の ID（一覧を描き直しても「読み込み中…」のままにし、もう一度押させない）
+  const addState = { results: [], numFound: 0, busy: false, searchedFor: '', pending: new Set() };
+
+  /** 表の列と読み込み中の例規で、上限に届いているか */
+  function addFull() {
+    return state.docs.length + addState.pending.size >= C.MAX_DOCS;
+  }
 
   /** 検索語の初期値: 基準の例規の題名から自治体名を外したもの（同じ題名の他の自治体の例規を探すため） */
   function defaultSearchText() {
@@ -551,7 +572,7 @@
       renderAddList();
     } catch (e) {
       console.debug('egov-ext: 例規を検索できませんでした:', e);
-      setAddStatus(`検索できませんでした。${e && e.message ? e.message : ''} 時間をおいてもう一度お試しください。`, true);
+      setAddStatus(`検索できませんでした。${failureText(e)} 時間をおいてもう一度お試しください。`, true);
     } finally {
       addState.busy = false;
     }
@@ -565,7 +586,7 @@
       setAddStatus(state.docs.length >= C.MAX_DOCS ? `比べられるのは${C.MAX_DOCS}件までです。列を外すと足せます。` : '');
       return;
     }
-    const full = state.docs.length >= C.MAX_DOCS;
+    const full = addFull();
     const shown = addState.results.length;
     let status = addState.numFound === 0
       ? `「${addState.searchedFor}」に当たる例規は見つかりませんでした。`
@@ -591,6 +612,9 @@
       if (inTable.has(raw.id)) {
         btn.textContent = '表にあります';
         btn.disabled = true;
+      } else if (addState.pending.has(raw.id)) {
+        btn.textContent = '読み込み中…';
+        btn.disabled = true;
       } else {
         btn.textContent = '＋足す';
         btn.disabled = full;
@@ -608,29 +632,41 @@
    * @param {HTMLButtonElement} btn
    */
   async function addDoc(id, btn) {
-    if (state.docs.length >= C.MAX_DOCS || state.docs.some(d => d.id === id) || !ID_REGEX.test(id)) return;
+    if (addFull() || state.docs.some(d => d.id === id) || addState.pending.has(id) || !ID_REGEX.test(id)) return;
+    addState.pending.add(id);
     btn.disabled = true;
     btn.textContent = '読み込み中…';
+    let added = null;
+    let failure = null;
     try {
       const raws = await fetchDocs([id]);
       const raw = raws.find(r => r.id === id);
-      if (!raw) throw new Error('見つかりませんでした');
+      if (!raw) throw new Error('見つかりませんでした。');
       const doc = toDoc(raw);
-      if (state.docs.length >= C.MAX_DOCS || state.docs.some(d => d.id === id)) return;
-      state.docs.push(doc);
+      if (state.docs.length < C.MAX_DOCS && !state.docs.some(d => d.id === id)) {
+        state.docs.push(doc);
+        added = doc;
+      }
+    } catch (e) {
+      console.debug('egov-ext: 例規を読み込めませんでした:', e);
+      failure = e;
+    } finally {
+      addState.pending.delete(id);
+    }
+    if (added) {
       writeIds(state.docs.map(d => d.id));
       realign();
       applyDefaultOpen();
       render();
       // 足した列（右端）が見えるようにする
       $('cmp-scroll').scrollLeft = $('cmp-scroll').scrollWidth;
-      renderAddList();
-      setAddStatus(`${doc.place ? `${doc.place} ` : ''}${doc.title}を表の右端に足しました（${doc.articles.length}条）。`);
-    } catch (e) {
-      console.debug('egov-ext: 例規を読み込めませんでした:', e);
-      btn.disabled = false;
-      btn.textContent = '＋足す';
-      setAddStatus(`読み込めませんでした。${e && e.message ? e.message : ''}`, true);
+    }
+    // 一覧を描き直す（以前は上限に届いたときに描き直さず、ボタンが「読み込み中…」のまま残ることがあった）
+    renderAddList();
+    if (added) {
+      setAddStatus(`${added.place ? `${added.place} ` : ''}${added.title}を表の右端に足しました（${added.articles.length}条）。`);
+    } else if (failure) {
+      setAddStatus(`読み込めませんでした。${failureText(failure)} もう一度「＋足す」を押してください。`, true);
     }
   }
 
@@ -750,10 +786,22 @@
     }
   }
 
-  function showError(message) {
+  /**
+   * @param {string} message
+   * @param {boolean} [withRetry] - 「やり直す」ボタン（この画面を読み込み直す）を添える
+   */
+  function showError(message, withRetry) {
     const status = $('cmp-status');
     status.textContent = message;
     status.classList.add('is-error');
+    if (withRetry) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'cmp-mini cmp-status-retry';
+      retry.textContent = 'やり直す';
+      retry.addEventListener('click', () => window.location.reload());
+      status.append(' ', retry);
+    }
   }
 
   async function start() {
@@ -768,7 +816,7 @@
       raws = await fetchDocs(ids);
     } catch (e) {
       console.debug('egov-ext: 比較する例規を取得できませんでした:', e);
-      showError(`例規を読み込めませんでした。${e && e.message ? e.message : ''} 時間をおいてこの画面を読み込み直してください。`);
+      showError(`例規を読み込めませんでした。${failureText(e)} 時間をおいてやり直してください。`, true);
       return;
     }
     const byId = new Map(raws.map(r => [r.id, r]));

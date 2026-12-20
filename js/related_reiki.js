@@ -22,7 +22,7 @@ window.egovExt = window.egovExt || {};
     reikiInfoCache: new Map(),     // `自治体|収録の時期|題名` -> { id, title, municipality_id, reiki_numbers, content }
     previewDomCache: new Map(),    // `${reikiId}:${articleKey}:${paraNum}:${itemNum}` -> HTMLElement
     inFlightFetches: new Map(),    // reikiTitle -> Promise<Object|null>
-    failedTitles: new Set(),       // 直近の取得が通信の失敗で終わった例規名（「収録なし」と区別して案内する）
+    failedTitles: new Map(),       // 直近の取得が通信の失敗・時間切れで終わった例規名 -> 吹き出しに出す案内（「収録なし」と区別する）
     aliases: new Map(),            // alias -> fullName (インライン略称定義の対応マップ)
     selfAliases: new Set(),        // この例規自身（改正後の版＝今の本文）を指す略称（「新条例」等）
     oldAliases: new Set(),         // この例規・他例規の改正前・廃止前の版を指す略称（「旧条例」等）
@@ -636,8 +636,9 @@ window.egovExt = window.egovExt || {};
         // 通信エラーは一時的な可能性があるため記憶しない（次回の操作で再試行する）
         if (ext.isNetworkError(err) || err.egovTemporaryError) {
           // 吹き出しは本文の表記（略称・前置き付き）で引くので、両方の名前で控える
-          ext.relatedReikiState.failedTitles.add(cleanTitle);
-          ext.relatedReikiState.failedTitles.add(reikiTitle);
+          const failMessage = err.egovTimeout ? ext.TIMEOUT_MESSAGE : ext.NETWORK_ERROR_MESSAGE;
+          ext.relatedReikiState.failedTitles.set(cleanTitle, failMessage);
+          ext.relatedReikiState.failedTitles.set(reikiTitle, failMessage);
           // 一時的な失敗は拡張機能の管理画面に警告を積もらせないよう debug で記録する
           console.debug('egov-ext: related reiki fetch failed (temporary):', cleanTitle, err);
         } else {
@@ -954,7 +955,10 @@ window.egovExt = window.egovExt || {};
     // 落ち着いた案内文にして下の検索リンクを主役にする。
     const body = document.createElement('div');
     body.className = 'egov-ext-related-reiki-body egov-ext-related-reiki-not-found';
-    body.textContent = networkFailed ? ext.NETWORK_ERROR_MESSAGE : 'この例規集には収録がありません。';
+    // networkFailed: 通信の失敗・時間切れの案内の文（true なら通信の失敗の文）
+    body.textContent = networkFailed
+      ? (typeof networkFailed === 'string' ? networkFailed : ext.NETWORK_ERROR_MESSAGE)
+      : 'この例規集には収録がありません。';
     wrap.appendChild(body);
 
     const footer = document.createElement('div');
@@ -1019,7 +1023,8 @@ window.egovExt = window.egovExt || {};
     if (activeRefEl !== target) return;
 
     if (!info) {
-      const networkFailed = ext.relatedReikiState.failedTitles.has(title) || ext.relatedReikiState.failedTitles.has(resolvedTitle);
+      const failed = ext.relatedReikiState.failedTitles;
+      const networkFailed = failed.get(title) || failed.get(resolvedTitle) || false;
       ext.setPopupContent(relatedReikiTooltipEl, buildErrorPreviewDOM(resolvedTitle, rawClause, networkFailed));
       ext.positionPopup(relatedReikiTooltipEl, target);
       ext.showPopup(relatedReikiTooltipEl);

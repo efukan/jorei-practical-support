@@ -733,3 +733,6 @@ main {
   .cmp-table[data-density="dense"] .cmp-art { font-size: 7.5pt; line-height: 1.45; }
   .cmp-table[data-density="dense"] .cmp-doc-title { font-size: 8pt; }
 }
+
+/* 読み込みに失敗したときの「やり直す」（この画面を読み込み直す） */
+.cmp-status-retry { margin-left: 8px; vertical-align: middle; }

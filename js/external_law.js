@@ -35,6 +35,9 @@ window.egovExt = window.egovExt || {};
     mounted: false
   };
 
+  /** 法令全体の XML を取るときの時間切れ（ミリ秒） */
+  const LAW_XML_TIMEOUT_MS = 30000;
+
   /**
    * ポップアップ要素の参照
    * @type {HTMLElement|null}
@@ -582,9 +585,10 @@ window.egovExt = window.egovExt || {};
     const fetchPromise = (async () => {
       try {
         const url = 'https://laws.e-gov.go.jp/api/2/law_file/xml/' + encodeURIComponent(lawId);
+        // 法令全体の XML は大きい（地方税法は数MB）ので、時間切れを長めにする
         const res = await ext.fetchWithRetry(url, {
           headers: { 'Accept': 'application/xml, text/xml, */*' }
-        });
+        }, undefined, LAW_XML_TIMEOUT_MS);
         if (!res.ok) return null;
 
         const xmlText = await res.text();

@@ -399,6 +399,75 @@ async function main() {
     assert.strictEqual(fetched.length, 1, '列を外しても取り直さない');
   });
 
+  await runTest('比較表の画面: 通信に失敗したら比較表向けの文と「やり直す」を出す（吹き出し向けの文を出さない）', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b', runScripts: 'outside-only' });
+    const w = dom.window;
+    let calls = 0;
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.fetch = async () => { calls++; throw new TypeError('Failed to fetch'); };
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    const status = w.document.getElementById('cmp-status');
+    for (let i = 0; i < 200 && !status.classList.contains('is-error'); i++) await wait(10);
+    assert.ok(status.classList.contains('is-error'));
+    assert.ok(status.textContent.includes('通信に失敗しました。'), status.textContent);
+    assert.ok(!status.textContent.includes('マウス'), `吹き出し向けの文を出している: ${status.textContent}`);
+    assert.ok(status.querySelector('.cmp-status-retry'), '「やり直す」ボタンが無い');
+    assert.strictEqual(calls, 2, '通信の失敗は1回だけ取り直す');
+  });
+
+  await runTest('比較表の画面: 「＋足す」の読み込み中に一覧を描き直しても、もう一度押せない', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+    const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a,c1-b', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const ALL = {
+      'c1-a': { id: 'c1-a', title: '五島市空家等対策の推進に関する条例', city: '五島市', prefecture: '長崎県', content: d1Body('五島市', GOTO) },
+      'c1-b': { id: 'c1-b', title: '小値賀町空家等対策の推進に関する条例', city: '小値賀町', prefecture: '長崎県', content: grBody(OJIKA) },
+      'c1-c': { id: 'c1-c', title: '八幡浜市空家等対策の推進に関する条例', city: '八幡浜市', prefecture: '愛媛県', content: grBody(YAWATAHAMA) },
+      'c1-d': { id: 'c1-d', title: '八幡浜市空家等対策の推進に関する規則', city: '八幡浜市', prefecture: '愛媛県', content: grBody(YAWATAHAMA) }
+    };
+    const calls = [];
+    const held = [];
+    w.chrome = { storage: { sync: { get: async () => ({}) } } };
+    w.history.replaceState = () => {};
+    w.fetch = async (url) => {
+      const q = new URL(String(url)).searchParams.get('q');
+      calls.push(q);
+      const body = q.startsWith('id:')
+        ? Object.values(ALL).filter(d => q.includes(`"${d.id}"`))
+        : Object.values(ALL).map(d => ({ id: d.id, title: d.title, city: d.city, prefecture: d.prefecture }));
+      const res = { ok: true, status: 200, json: async () => ({ response: { numFound: body.length, docs: body } }) };
+      // 足すときの問い合わせは、テストが離すまで返さない
+      if (q.startsWith('id:') && calls.length > 1) return new Promise(resolve => held.push(() => resolve(res)));
+      return res;
+    };
+    ['js/utils.js', 'js/local_ref.js', 'js/compare_core.js', 'js/compare.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    const doc = w.document;
+    for (let i = 0; i < 50 && !doc.querySelector('.cmp-table'); i++) await wait(10);
+    doc.getElementById('cmp-add-open').click();
+    doc.getElementById('cmp-add-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+    for (let i = 0; i < 50 && !doc.querySelector('.cmp-add-item'); i++) await wait(10);
+    const btnOf = (text) => Array.from(doc.querySelectorAll('.cmp-add-item')).find(li => li.textContent.includes(text)).querySelector('.cmp-add-btn');
+
+    btnOf('八幡浜市空家等対策の推進に関する条例').click();
+    btnOf('八幡浜市空家等対策の推進に関する規則').click();
+    for (let i = 0; i < 50 && held.length < 2; i++) await wait(10);
+    assert.strictEqual(held.length, 2);
+    // 1件目が先に終わって一覧を描き直しても、2件目のボタンは「読み込み中…」のまま
+    held[0]();
+    for (let i = 0; i < 50 && doc.querySelectorAll('thead .cmp-doc').length < 3; i++) await wait(10);
+    const second = btnOf('八幡浜市空家等対策の推進に関する規則');
+    assert.strictEqual(second.textContent, '読み込み中…');
+    assert.strictEqual(second.disabled, true);
+    const before = calls.length;
+    second.click();
+    assert.strictEqual(calls.length, before, '読み込み中の例規をもう一度問い合わせている');
+    held[1]();
+    for (let i = 0; i < 50 && doc.querySelectorAll('thead .cmp-doc').length < 4; i++) await wait(10);
+    assert.strictEqual(doc.querySelectorAll('thead .cmp-doc').length, 4);
+    assert.strictEqual(btnOf('八幡浜市空家等対策の推進に関する規則').textContent, '表にあります');
+  });
+
   await runTest('比較表の画面: 例規が2件未満なら問い合わせず、理由を出す', async () => {
     const html = fs.readFileSync(path.join(ROOT, 'compare.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
     const dom = new JSDOM(html, { url: 'chrome-extension://abc/compare.html?ids=c1-a', runScripts: 'outside-only' });

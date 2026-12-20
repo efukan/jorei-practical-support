@@ -1852,6 +1852,72 @@ async function main() {
     }
   });
 
+  await runTestAsync('通信: 時間切れで止まらない・時間切れは取り直さない・届いたデータの読み違いを通信の失敗にしない', async () => {
+    const origWindowFetch = window.fetch;
+    const origGlobalFetch = global.fetch;
+    const setFetch = (fn) => { window.fetch = fn; global.fetch = fn; };
+    try {
+      // 返事が来ない → 時間切れ（取り直さない）
+      let n = 0;
+      setFetch((url, init) => { n++; return new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(new window.DOMException('aborted', 'AbortError')));
+      }); });
+      const started = Date.now();
+      await assert.rejects(ext.fetchWithRetry('https://example.invalid/slow', undefined, 0, 40),
+        err => err.egovTimeout === true && err.message === ext.TIMEOUT_MESSAGE && ext.isNetworkError(err));
+      assert.strictEqual(n, 1, '時間切れを取り直している');
+      assert(Date.now() - started < 1000);
+
+      // 返事の頭は来たが本文が来ない → 本文を読むところで時間切れ
+      setFetch(async (url, init) => ({ ok: true, status: 200, json: () => new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(new window.DOMException('aborted', 'AbortError')));
+      }) }));
+      const res = await ext.fetchWithRetry('https://example.invalid/body', undefined, 0, 40);
+      await assert.rejects(res.json(), err => err.egovTimeout === true);
+
+      // 届いたデータを読む処理の TypeError は通信の失敗ではない（取り直さず、そのまま投げる）
+      n = 0;
+      setFetch(async () => { n++; return { ok: true, status: 200, json: async () => null }; });
+      const res2 = await ext.fetchWithRetry('https://example.invalid/ok', undefined, 0, 40);
+      const data = await res2.json();
+      let codeErr = null;
+      try { data.response.docs; } catch (e) { codeErr = e; }
+      assert(codeErr instanceof TypeError || codeErr.name === 'TypeError');
+      assert.strictEqual(ext.isNetworkError(codeErr), false, 'コードの不具合を通信の失敗とみなしている');
+      assert.strictEqual(n, 1);
+
+      // 通信の失敗（fetch が投げた TypeError）は今までどおり1回取り直す
+      n = 0;
+      setFetch(async () => { n++; throw new TypeError('Failed to fetch'); });
+      await assert.rejects(ext.fetchWithRetry('https://example.invalid/net', undefined, 0, 40),
+        err => err.egovNetworkError === true && ext.isNetworkError(err));
+      assert.strictEqual(n, 2);
+
+      // 別の例規の吹き出し: 時間切れは覚えず、時間切れの案内を控える
+      const { fetchReikiInfo } = ext._relatedReikiInternals;
+      const st = ext.relatedReikiState;
+      st.reikiInfoCache.clear(); st.inFlightFetches.clear(); st.failedTitles.clear();
+      st.municipalityId = '162019'; st.collection = 'c2607';
+      const origTimeout = ext.FETCH_TIMEOUT_MS;
+      ext.FETCH_TIMEOUT_MS = 40;
+      setFetch((url, init) => new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(new window.DOMException('aborted', 'AbortError')));
+      }));
+      try {
+        assert.strictEqual(await fetchReikiInfo('架空時間切れ条例', false), null);
+      } finally {
+        ext.FETCH_TIMEOUT_MS = origTimeout;
+      }
+      assert.strictEqual(st.failedTitles.get('架空時間切れ条例'), ext.TIMEOUT_MESSAGE);
+      assert.strictEqual(st.reikiInfoCache.size, 0, '時間切れを「収録なし」と覚えている');
+      assert.strictEqual(st.inFlightFetches.size, 0, '止まった問い合わせが相乗りの列に残っている');
+      st.failedTitles.clear();
+    } finally {
+      window.fetch = origWindowFetch;
+      global.fetch = origGlobalFetch;
+    }
+  });
+
   console.log(`\n======================================================`);
   console.log(`全変換ロジック単体テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

@@ -1879,13 +1879,15 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
-   * 通信の失敗（回線の瞬断・ページ移動による中断等）で fetch が投げる TypeError か。
-   * サーバーが応答を返した失敗（404・500等）は含まない。
+   * 通信の失敗（回線の瞬断・ページ移動による中断等で fetch が投げたもの）か、時間切れか。
+   * 印は ext.fetchWithRetry が付ける。サーバーが応答を返した失敗（404・500等）は含まない。
+   * 以前は TypeError をすべて通信の失敗とみなしていたので、届いたデータを読む処理の不具合まで
+   * 「通信に失敗しました」と出し、ホバーのたびに問い合わせ直していた
    * @param {*} err
    * @returns {boolean}
    */
   ext.isNetworkError = function(err) {
-    return !!err && (err.name === 'TypeError' || err.egovNetworkError === true);
+    return !!err && (err.egovNetworkError === true || err.egovTimeout === true);
   };
 
   /**
@@ -1899,6 +1901,10 @@ window.egovExt = window.egovExt || {};
 
   /** 吹き出し等に出す、通信の失敗の案内 */
   ext.NETWORK_ERROR_MESSAGE = '通信に失敗しました。少し待ってから、もう一度マウスを当ててください。';
+  /** 吹き出し等に出す、時間切れの案内 */
+  ext.TIMEOUT_MESSAGE = '時間内に返事がありませんでした。少し待ってから、もう一度マウスを当ててください。';
+  /** 問い合わせの時間切れ（ミリ秒）。返事の頭が届くまでと、届いた本文を読み終えるまでの合計 */
+  ext.FETCH_TIMEOUT_MS = 15000;
 
   /**
    * URL のクエリパラメータ（?keyword= / ?query=）から検索キーワード配列を取得する（重複は除く）。
@@ -2000,24 +2006,95 @@ window.egovExt = window.egovExt || {};
   };
 
   /**
-   * 通信が失敗したときに1回だけ取り直す fetch。
+   * 時間切れ付きで1回だけ fetch する。時間切れは返事の頭が届くまでと、本文（json・text）を読み終えるまでの合計。
+   * fetch が投げた失敗には egovFetchFailed、時間切れには egovTimeout の印を付けて投げる
+   * @param {string} url
+   * @param {RequestInit} [init]
+   * @param {number} timeoutMs - 0 なら時間切れなし
+   * @returns {Promise<Response>}
+   */
+  async function fetchOnce(url, init, timeoutMs) {
+    const controller = (timeoutMs > 0 && typeof AbortController !== 'undefined') ? new AbortController() : null;
+    if (!controller) {
+      try {
+        return await fetch(url, init);
+      } catch (err) {
+        if (err && err.name !== 'AbortError') err.egovFetchFailed = true;
+        throw err;
+      }
+    }
+    const deadline = Date.now() + timeoutMs;
+    let timedOut = false;
+    const timeoutError = () => {
+      const e = new Error(ext.TIMEOUT_MESSAGE);
+      e.egovTimeout = true;
+      return e;
+    };
+    const armTimer = (ms) => setTimeout(() => { timedOut = true; controller.abort(); }, Math.max(ms, 0));
+    // 呼び出し元が渡した signal（ポップアップを閉じた等）でも止まるようにする
+    const outer = init && init.signal;
+    if (outer) {
+      if (outer.aborted) controller.abort();
+      else outer.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+
+    let timer = armTimer(timeoutMs);
+    let res;
+    try {
+      res = await fetch(url, Object.assign({}, init, { signal: controller.signal }));
+    } catch (err) {
+      if (timedOut) throw timeoutError();
+      if (err && err.name !== 'AbortError') err.egovFetchFailed = true;
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    // 本文を読み終えるまで、残りの時間で見張る（読まないときはタイマーを残さない）
+    ['json', 'text', 'arrayBuffer', 'blob'].forEach(name => {
+      const original = res && res[name];
+      if (typeof original !== 'function') return;
+      try {
+        res[name] = async function() {
+          timer = armTimer(deadline - Date.now());
+          try {
+            return await original.apply(res, arguments);
+          } catch (err) {
+            if (timedOut) throw timeoutError();
+            throw err;
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+      } catch (e) {
+        // 書き換えられない応答なら、本文の読み込みは見張らない
+      }
+    });
+    return res;
+  }
+
+  /**
+   * 時間切れ付きで、通信が失敗したときに1回だけ取り直す fetch。
    * 一時的な失敗で吹き出しがエラーになり、拡張機能の管理画面に警告が積もるのを防ぐ。
    * 取り直しても失敗したら、egovNetworkError を付けた Error を投げる。
+   * 時間切れ（egovTimeout）は取り直さない（返事の遅いサーバーに重ねて問い合わせないため）。
+   * 以前は時間切れが無く、サーバーが返事をしないと吹き出しも比較表も「読み込み中」のまま止まり、
+   * 同じ問い合わせに相乗りした後のホバーも待ち続けた
    * @param {string} url
    * @param {RequestInit} [init]
    * @param {number} [retryDelay=700] - 取り直すまでの待ち時間（ミリ秒）
+   * @param {number} [timeoutMs=ext.FETCH_TIMEOUT_MS] - 時間切れ（ミリ秒）
    * @returns {Promise<Response>}
    */
-  ext.fetchWithRetry = async function(url, init, retryDelay = 700) {
+  ext.fetchWithRetry = async function(url, init, retryDelay = 700, timeoutMs = ext.FETCH_TIMEOUT_MS) {
     try {
-      return await fetch(url, init);
+      return await fetchOnce(url, init, timeoutMs);
     } catch (err) {
-      if (!ext.isNetworkError(err)) throw err;
+      if (!err || !err.egovFetchFailed) throw err;
       await new Promise(resolve => setTimeout(resolve, retryDelay));
       try {
-        return await fetch(url, init);
+        return await fetchOnce(url, init, timeoutMs);
       } catch (err2) {
-        if (!ext.isNetworkError(err2)) throw err2;
+        if (!err2 || !err2.egovFetchFailed) throw err2;
         const netErr = new Error(ext.NETWORK_ERROR_MESSAGE);
         netErr.egovNetworkError = true;
         netErr.cause = err2;
