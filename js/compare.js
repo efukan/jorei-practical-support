@@ -676,21 +676,28 @@
 
   const PAGE_STYLE_ID = 'cmp-page-style';
 
+  /** 印刷の準備をしている間の、元に戻す関数（準備していなければ null） */
+  let restorePrint = null;
+
   /**
-   * 縦（A4 縦）・横（A4 横）で印刷する。PDF にするときは、印刷の画面で送信先を「PDF に保存」にする。
-   * 閉じている行も条文を開いて刷り（絞り込みはそのまま）、刷り終えたら画面を元に戻す。
-   * 用紙の向きは @page で決める（Ctrl+P で開いたときは向きを決めず、印刷の画面で選べるようにする）
-   * @param {'portrait'|'landscape'} orientation
+   * 印刷の準備をする（閉じている行も開き、基準だけの字を条文の中に並べ、日付・基準・出典の欄を埋める）。
+   * メニューの「縦・横で印刷」と、Ctrl+P（beforeprint）の両方から呼ぶ。
+   * 以前はメニューからしか準備しておらず、Ctrl+P では ▾ の印だけで基準の字が紙に残らず、
+   * 畳んだ行は畳んだまま、日付・基準・出典の欄も空で刷られていた
+   * @param {'portrait'|'landscape'|null} orientation - null なら用紙の向きを決めない（印刷の画面で選ぶ）
    */
-  function printTable(orientation) {
+  function preparePrint(orientation) {
+    if (restorePrint) return;
     let pageStyle = document.getElementById(PAGE_STYLE_ID);
     if (!pageStyle) {
       pageStyle = document.createElement('style');
       pageStyle.id = PAGE_STYLE_ID;
       document.head.appendChild(pageStyle);
     }
-    pageStyle.textContent = `@page { size: A4 ${orientation}; margin: 10mm 8mm 12mm; }`;
-    document.documentElement.dataset.print = orientation;
+    if (orientation) {
+      pageStyle.textContent = `@page { size: A4 ${orientation}; margin: 10mm 8mm 12mm; }`;
+      document.documentElement.dataset.print = orientation;
+    }
 
     const now = new Date();
     const base = state.columns[0];
@@ -711,11 +718,8 @@
     }
     if (ext.hideHint) ext.hideHint();
 
-    let restored = false;
-    const restore = () => {
-      if (restored) return;
-      restored = true;
-      window.removeEventListener('afterprint', restore);
+    restorePrint = () => {
+      restorePrint = null;
       pageStyle.textContent = '';
       delete document.documentElement.dataset.print;
       if (reopen || inlineForPrint) {
@@ -726,11 +730,30 @@
         render();
       }
     };
-    window.addEventListener('afterprint', restore);
+  }
+
+  /** 印刷の準備を元に戻す（準備していなければ何もしない） */
+  function finishPrint() {
+    if (restorePrint) restorePrint();
+  }
+
+  /**
+   * 縦（A4 縦）・横（A4 横）で印刷する。PDF にするときは、印刷の画面で送信先を「PDF に保存」にする。
+   * 閉じている行も条文を開いて刷り（絞り込みはそのまま）、刷り終えたら画面を元に戻す。
+   * 用紙の向きは @page で決める（Ctrl+P で開いたときは向きを決めず、印刷の画面で選べるようにする）
+   * @param {'portrait'|'landscape'} orientation
+   */
+  function printTable(orientation) {
+    finishPrint();
+    preparePrint(orientation);
     window.print();
     // Chrome の window.print() は印刷の画面を閉じるまで戻らない。afterprint が来ない環境でも元に戻す
-    setTimeout(restore, 0);
+    setTimeout(finishPrint, 0);
   }
+
+  // Ctrl+P・ブラウザのメニューからの印刷でも同じ準備をする（メニューから印刷したときは準備済みなので重ねない）
+  window.addEventListener('beforeprint', () => { if (state.docs.length) preparePrint(null); });
+  window.addEventListener('afterprint', finishPrint);
 
   /** 「保存・印刷」の小さなメニュー（details）。項目を選んだとき・外を押したとき・Esc で閉じる */
   function setupMenu() {

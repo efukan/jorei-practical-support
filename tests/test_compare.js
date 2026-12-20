@@ -635,6 +635,17 @@ async function main() {
     doc.getElementById('cmp-print-portrait').click();
     assert.ok(seen[1].page.includes('size: A4 portrait'));
     assert.ok(doc.getElementById('cmp-print-portrait').getAttribute('data-egov-hint').includes('PDF に保存'));
+    await wait(10);
+
+    // Ctrl+P（ブラウザの印刷）でも同じ準備をする。向きは決めない
+    doc.getElementById('cmp-print-meta').textContent = '';
+    w.dispatchEvent(new w.Event('beforeprint'));
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, doc.querySelectorAll('tbody .cmp-row').length, 'Ctrl+P で畳んだ行を開いていない');
+    assert.ok(doc.getElementById('cmp-print-meta').textContent.includes('出典'), 'Ctrl+P で日付・基準・出典の欄が空');
+    assert.strictEqual(doc.getElementById('cmp-page-style').textContent, '', 'Ctrl+P では向きを決めない');
+    assert.strictEqual(doc.documentElement.dataset.print, undefined);
+    w.dispatchEvent(new w.Event('afterprint'));
+    assert.strictEqual(doc.querySelectorAll('tbody .cmp-row.is-open').length, 0, '刷り終えたら畳んだ状態に戻す');
   });
 
   await runTest('例規を足す: 検索語は語ごとに題名・自治体名のどれかに含むものを、最新の版だけ探す', () => {
@@ -786,6 +797,11 @@ async function main() {
     assert.ok(printed.del > 0 && printed.marks === 0, JSON.stringify(printed));
     await wait(10);
     assert.ok(doc.querySelectorAll('tbody .cmp-del-mark').length > 0, '刷り終えたら印に戻す');
+    // Ctrl+P でも基準の字を並べて刷る
+    w.dispatchEvent(new w.Event('beforeprint'));
+    assert.ok(doc.querySelectorAll('tbody del').length > 0 && doc.querySelectorAll('tbody .cmp-del-mark').length === 0, 'Ctrl+P で基準の字が紙に残らない');
+    w.dispatchEvent(new w.Event('afterprint'));
+    assert.ok(doc.querySelectorAll('tbody .cmp-del-mark').length > 0, 'Ctrl+P の後に印に戻す');
     assert.strictEqual(mode.value, 'mark');
   });
 
