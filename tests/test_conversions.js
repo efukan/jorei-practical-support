@@ -1659,7 +1659,7 @@ async function main() {
       ext.relatedReikiState.collection = null;
       setFetch(async () => ({ ok: false, status: 503, json: async () => { throw new SyntaxError('not json'); } }));
       assert.strictEqual(await fetchReikiInfo('架空例規イプシロン条例', false), null);
-      assert(!ext.relatedReikiState.reikiInfoCache.has('架空例規イプシロン条例'), '一時的な不調を記憶している');
+      assert(![...ext.relatedReikiState.reikiInfoCache.keys()].some(k => k.endsWith('|架空例規イプシロン条例')), '一時的な不調を記憶している');
       assert(ext.relatedReikiState.failedTitles.has('架空例規イプシロン条例'), '通信の失敗として控えていない');
       setFetch(async () => ({ ok: true, status: 200, json: async () => ({ response: { numFound: 1, docs: [{ id: 'x1', title: '架空例規イプシロン条例' }] } }) }));
       const info = await fetchReikiInfo('架空例規イプシロン条例', false);
@@ -1788,6 +1788,68 @@ async function main() {
     // 条の無い法令（本則が段落だけ）は、その段落を出す
     const single = parse('<Law><LawBody><MainProvision><Paragraph Num="1"><ParagraphSentence><Sentence>単文</Sentence></ParagraphSentence></Paragraph></MainProvision></LawBody></Law>');
     assert.strictEqual(find(single, '1', '第一条').tagName, 'Paragraph');
+  });
+
+  await runTestAsync('別の例規: 題名が違う例規・時期の決まらない版・全国の同じ題名を出さない', async () => {
+    const { fetchReikiInfo, pickReikiDoc } = ext._relatedReikiInternals;
+    const st = ext.relatedReikiState;
+    const origWindowFetch = window.fetch;
+    const origGlobalFetch = global.fetch;
+    const calls = [];
+    let respond = () => [];
+    const mock = async (url) => {
+      const u = decodeURIComponent(String(url));
+      calls.push(u);
+      return { ok: true, status: 200, json: async () => ({ response: { docs: respond(u) } }) };
+    };
+    window.fetch = mock;
+    global.fetch = mock;
+    const reset = () => { st.reikiInfoCache.clear(); st.inFlightFetches.clear(); st.failedTitles.clear(); calls.length = 0; };
+    try {
+      // 題名の選び方
+      assert.strictEqual(pickReikiDoc([{ title: '職員の給与に関する条例施行規則' }, { title: '職員の給与に関する条例' }], '職員の給与に関する条例').title, '職員の給与に関する条例');
+      assert.strictEqual(pickReikiDoc([{ title: '一般職の職員の給与に関する条例' }], '職員の給与に関する条例'), null, '部分一致の別の例規を選んでいる');
+      assert.strictEqual(pickReikiDoc([{ title: '札幌市職員の給与に関する条例' }], '職員の給与に関する条例').title, '札幌市職員の給与に関する条例');
+      assert.strictEqual(pickReikiDoc([{ title: '手数料　条例' }], '手数料条例').title, '手数料　条例');
+
+      // 部分一致の別の例規だけが返ったら「収録なし」とし、最新の版でも探す
+      reset();
+      st.municipalityId = '162019';
+      st.collection = 'c2607';
+      respond = (u) => u.includes('collection:c2607') ? [{ id: 'c2607-162019-1', title: '架空手数料条例施行規則' }] : [];
+      assert.strictEqual(await fetchReikiInfo('架空手数料条例', false), null, '題名の違う例規を出している');
+      assert(calls.some(u => u.includes('collection:latest')), '最新の版で探し直していない');
+      assert(!calls.some(u => /fq=municipality_id:162019$/.test(u)), '収録の時期を外して（版を決めずに）探している');
+      assert(calls.every(u => u.includes('rows=5')));
+
+      // 今の時期に無ければ最新の版から出す
+      reset();
+      respond = (u) => u.includes('collection:latest') ? [{ id: 'c2612-162019-2', title: '架空公園条例' }] : [];
+      assert.strictEqual((await fetchReikiInfo('架空公園条例', false)).id, 'c2612-162019-2');
+
+      // 自治体が分からなければ問い合わせない（都道府県名で始まる題名は都道府県の例規集で探す）
+      reset();
+      st.municipalityId = null;
+      st.collection = null;
+      assert.strictEqual(await fetchReikiInfo('架空景観条例', false), null);
+      assert.strictEqual(calls.length, 0, '自治体が分からないのに全国で探している');
+      respond = (u) => u.includes('municipality_id:160008') ? [{ id: 'c2607-160008-3', title: '富山県景観条例' }] : [];
+      assert.strictEqual((await fetchReikiInfo('富山県景観条例', false)).id, 'c2607-160008-3');
+      assert(calls.every(u => u.includes('municipality_id:160008')));
+
+      // 覚えは自治体ごと: 別の自治体へ移ったら、前の自治体の同じ題名を使わない
+      reset();
+      st.municipalityId = '011002';
+      st.collection = 'c2607';
+      respond = (u) => [{ id: u.includes('011002') ? 'c2607-011002-9' : 'c2607-012076-9', title: '架空情報公開条例' }];
+      assert.strictEqual((await fetchReikiInfo('架空情報公開条例', false)).id, 'c2607-011002-9');
+      st.municipalityId = '012076';
+      assert.strictEqual((await fetchReikiInfo('架空情報公開条例', false)).id, 'c2607-012076-9', '前の自治体の覚えを使っている');
+    } finally {
+      window.fetch = origWindowFetch;
+      global.fetch = origGlobalFetch;
+      reset();
+    }
   });
 
   console.log(`\n======================================================`);

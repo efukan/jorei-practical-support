@@ -19,7 +19,7 @@ window.egovExt = window.egovExt || {};
 
   // 内部状態管理
   ext.relatedReikiState = {
-    reikiInfoCache: new Map(),     // reikiTitle -> { id, title, municipality_id, reiki_numbers, content }
+    reikiInfoCache: new Map(),     // `自治体|収録の時期|題名` -> { id, title, municipality_id, reiki_numbers, content }
     previewDomCache: new Map(),    // `${reikiId}:${articleKey}:${paraNum}:${itemNum}` -> HTMLElement
     inFlightFetches: new Map(),    // reikiTitle -> Promise<Object|null>
     failedTitles: new Set(),       // 直近の取得が通信の失敗で終わった例規名（「収録なし」と区別して案内する）
@@ -530,6 +530,35 @@ window.egovExt = window.egovExt || {};
     if (container) scanRelatedReikiAliases(container);
   };
 
+  /** 題名の比べ方: 互換文字（全角・半角）と空白の違いを除く */
+  function normalizeReikiTitle(title) {
+    return String(title || '').normalize('NFKC').replace(/\s+/g, '');
+  }
+
+  /**
+   * 問い合わせの結果から、探した題名の例規を選ぶ。無ければ null。
+   * Solr の題名のフレーズ検索は部分一致にもなる（「…条例」で「…条例施行規則」「一般職の…条例」も当たる）ので、
+   * 題名が同じもの、無ければ頭に自治体名が付いただけのもの（「職員の給与に関する条例」→「◯◯市職員の給与に関する条例」）を選ぶ
+   * @param {Object[]} docs
+   * @param {string} title
+   * @returns {Object|null}
+   */
+  function pickReikiDoc(docs, title) {
+    if (!Array.isArray(docs) || docs.length === 0) return null;
+    const want = normalizeReikiTitle(title);
+    if (!want) return null;
+    const exact = docs.find(d => d && normalizeReikiTitle(d.title) === want);
+    if (exact) return exact;
+    return docs.find(d => {
+      const got = d ? normalizeReikiTitle(d.title) : '';
+      if (got.length <= want.length || !got.endsWith(want)) return false;
+      return /^[^の]{1,10}[都道府県市町村区]$/.test(got.slice(0, got.length - want.length));
+    }) || null;
+  }
+
+  /** 題名の確かめのために取る件数（本文も付けて取るので、多くはしない） */
+  const REIKI_LOOKUP_ROWS = 5;
+
   async function fetchReikiInfo(reikiTitle, needContent = true) {
     if (!reikiTitle) return null;
     let cleanTitle = ext.cleanPrefixFromLawName ? ext.cleanPrefixFromLawName(reikiTitle) : reikiTitle.trim();
@@ -537,72 +566,69 @@ window.egovExt = window.egovExt || {};
     if (ext.relatedReikiState.aliases && ext.relatedReikiState.aliases.has(cleanTitle)) {
       cleanTitle = ext.relatedReikiState.aliases.get(cleanTitle);
     }
+    const muniId = ext.relatedReikiState.municipalityId;
+    const collection = ext.relatedReikiState.collection;
+    // 覚えは自治体・収録の時期ごと（サイトの中で別の自治体の例規へ移ったとき、前の自治体の同じ題名を引かない）
+    const cacheKey = `${muniId || ''}|${collection || ''}|${cleanTitle}`;
     const cache = ext.relatedReikiState.reikiInfoCache;
-    if (cache.has(cleanTitle)) {
-      const cached = cache.get(cleanTitle);
+    if (cache.has(cacheKey)) {
+      const cached = cache.get(cacheKey);
       // 非ヒット（null）を記憶している場合はそのまま返し、再問い合わせしない
       if (!cached) return null;
       // 本文が要るのに本文なしで取得済みの場合のみ、本文付きで取り直す
       if (!needContent || cached.content !== undefined) return cached;
     }
 
+    const prefId = getPrefectureMunicipalityId(cleanTitle);
+    // 自治体が分からないとき、全国の同じ題名の例規から1件目を出さないよう問い合わせない
+    // （都道府県名で始まる題名は、その都道府県の例規集で探せる）
+    if (!muniId && !prefId) return null;
+
     const inFlights = ext.relatedReikiState.inFlightFetches;
-    const flightKey = needContent ? cleanTitle : cleanTitle + '\u0000nocontent';
+    const flightKey = needContent ? cacheKey : cacheKey + '\u0000nocontent';
     if (inFlights.has(flightKey)) return inFlights.get(flightKey);
 
     const promise = (async () => {
       try {
-        const muniId = ext.relatedReikiState.municipalityId;
-        const collection = ext.relatedReikiState.collection;
         const fl = needContent
           ? 'id,title,municipality_id,reiki_numbers,content'
           : 'id,title,municipality_id,reiki_numbers';
-        const base = `/api/reiki/select?wt=json&rows=1&fl=${fl}&q=title:"${encodeURIComponent(cleanTitle)}"`;
+        const base = `/api/reiki/select?wt=json&rows=${REIKI_LOOKUP_ROWS}&fl=${fl}&q=title:"${encodeURIComponent(cleanTitle)}"`;
 
         const query = async (fq) => {
-          const res = await ext.fetchWithRetry(fq ? `${base}&fq=${encodeURIComponent(fq)}` : base);
+          const res = await ext.fetchWithRetry(`${base}&fq=${encodeURIComponent(fq)}`);
           // サーバーの一時的な不調を「収録なし」と記憶しないよう、失敗として扱う
           if (ext.isTemporaryHttpStatus(res.status)) {
             const httpErr = new Error(`条例Webアーカイブから応答を得られませんでした（${res.status}）`);
             httpErr.egovTemporaryError = true;
             throw httpErr;
           }
-          return res.json();
+          const data = await res.json();
+          const docs = data && data.response && data.response.docs;
+          return pickReikiDoc(docs, cleanTitle);
         };
 
-        // 1. collection + municipality_id でピンポイント検索
-        let fq = muniId ? `municipality_id:${muniId}` : '';
-        if (fq && collection) fq += ` AND collection:${collection}`;
-        let data = await query(fq);
-
-        const missing = () => !data.response || data.response.numFound === 0;
-
-        // 2. 見つからず collection を絞っていた場合、収録時期の指定を外して自治体内で再検索
-        if (missing() && collection && muniId) {
-          data = await query(`municipality_id:${muniId}`);
-        }
-
-        // 3. 市区町村内で見つからず、例規名が都道府県名で始まる場合は
-        //    その都道府県の例規集を検索する（「富山県景観条例」等の県条例の引用は
-        //    条例本文に非常に多く、市区町村スコープだけでは必ず取得に失敗するため）。
-        if (missing()) {
-          const prefId = getPrefectureMunicipalityId(cleanTitle);
-          if (prefId && prefId !== muniId) {
-            let prefFq = `municipality_id:${prefId}`;
-            if (collection) prefFq += ` AND collection:${collection}`;
-            data = await query(prefFq);
-
-            if (missing() && collection) {
-              data = await query(`municipality_id:${prefId}`);
-            }
+        // 自治体の中で、今の収録の時期 → 最新の版（collection:latest）の順に探す。
+        // 時期の指定を外すと、どの時期の版が返るかが決まらない
+        const searchIn = async (id) => {
+          let found = await query(collection ? `municipality_id:${id} AND collection:${collection}` : `municipality_id:${id} AND collection:latest`);
+          if (!found && collection && collection !== 'latest') {
+            found = await query(`municipality_id:${id} AND collection:latest`);
           }
+          return found;
+        };
+
+        let doc = muniId ? await searchIn(muniId) : null;
+
+        // 市区町村内で見つからず、例規名が都道府県名で始まる場合は
+        // その都道府県の例規集を検索する（「富山県景観条例」等の県条例の引用は
+        // 条例本文に非常に多く、市区町村スコープだけでは必ず取得に失敗するため）。
+        if (!doc && prefId && prefId !== muniId) {
+          doc = await searchIn(prefId);
         }
 
-        const doc = (data && data.response && data.response.docs && data.response.docs.length > 0)
-          ? data.response.docs[0]
-          : null;
         // ヒット・非ヒットとも記憶する。非ヒットは以降まったく問い合わせない。
-        cache.set(cleanTitle, doc);
+        cache.set(cacheKey, doc);
         ext.relatedReikiState.failedTitles.delete(cleanTitle);
         ext.relatedReikiState.failedTitles.delete(reikiTitle);
         return doc;
@@ -1501,6 +1527,7 @@ window.egovExt = window.egovExt || {};
     getPrefectureMunicipalityId,
     getRelatedReikiRegex,
     fetchReikiInfo,
+    pickReikiDoc,
     extractArticleFromContent,
     buildRelatedReikiPreviewDOM,
     processBlockForRelatedReiki
