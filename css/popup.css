@@ -600,6 +600,41 @@ body.global-off .setting-card {
   border-color: var(--md-comp-tint-strong);
 }
 
+/* 最新の版を開けなかったときの理由と「登録した版を開く」（行の下に出す） */
+.law-item.has-warning {
+  flex-wrap: wrap;
+}
+
+.law-warning {
+  flex-basis: 100%;
+  padding: 0 10px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--md-comp-danger);
+}
+
+.law-warning-open {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--md-comp-danger);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--md-comp-danger);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.law-warning-open:hover {
+  background-color: var(--md-comp-danger-bg);
+}
+
+.law-warning-open:focus-visible {
+  outline: 2px solid var(--md-comp-danger);
+  outline-offset: 2px;
+}
+
 .law-open {
   flex: 1;
   min-width: 0;

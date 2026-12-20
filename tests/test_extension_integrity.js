@@ -222,10 +222,28 @@ async function main() {
     await new Promise(r => setTimeout(r, 20));
     assert(fetched.some(u => u.includes('/api/reiki/select') && u.includes(encodeURIComponent('reiki_id:"011002-71650058"')) && u.includes('collection%3Alatest')), fetched.join('\n'));
     assert.strictEqual(created.pop(), 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-011002-71650058');
-    // 最新の版に無ければ登録した版を開く
-    Array.from(document.querySelectorAll('#favorite-list .law-open')).find(b => b.textContent.includes('三次市')).click();
+    // 最新の版に無ければ、黙って登録した版を開かず、理由と「登録した版を開く」を出す
+    const before = created.length;
+    const mioshi = () => Array.from(document.querySelectorAll('#favorite-list .law-item')).find(li => li.textContent.includes('三次市'));
+    mioshi().querySelector('.law-open').click();
     await new Promise(r => setTimeout(r, 20));
+    assert.strictEqual(created.length, before, '最新の版に無いのに黙って登録した版を開いている');
+    const warning = mioshi().querySelector('.law-warning');
+    assert(warning && warning.textContent.includes('最新の収録にありません'), '理由を出していない');
+    const openOld = warning.querySelector('.law-warning-open');
+    assert.strictEqual(openOld.textContent, '登録した版（2026年7月収録）を開く');
+    openOld.click();
     assert.strictEqual(created.pop(), 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-342092-03230958');
+
+    // 確かめられなかった（時間切れ・通信の失敗）ときも、その旨を出す
+    window.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    const sapporo = () => Array.from(document.querySelectorAll('#favorite-list .law-item')).find(li => li.textContent.includes('札幌市'));
+    const before2 = created.length;
+    sapporo().querySelector('.law-open').click();
+    await new Promise(r => setTimeout(r, 20));
+    assert.strictEqual(created.length, before2);
+    assert(sapporo().querySelector('.law-warning').textContent.includes('確かめられませんでした'));
+    assert.strictEqual(sapporo().querySelector('.law-warning-open').textContent, '登録した版（2024年1月収録）を開く');
   });
 
   await runAsyncTest('設定の保存: 失敗したら画面を保存済みの設定に戻して一言出し、色はドラッグ中に保存しない', async () => {

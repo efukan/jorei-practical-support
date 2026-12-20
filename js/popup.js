@@ -216,7 +216,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 /* ------------------------------------------------------------------ */
 /*
  * - 一覧: 登録の新しい順。押すと、その例規の最新の版を条例Webアーカイブに1回問い合わせて新しいタブで開く
- *   （最新の版に無い＝廃止・削除等なら、登録した版を開く）。
+ *   （最新の版に無い＝廃止・削除等か、確かめられなかったときは、その行に理由と「登録した版を開く」を出す）。
  * - 一覧の ☆ で外した行はその場では消さず、☆ だけ白抜きにする（押し間違えてもすぐ戻せる）。次に開いたときに消える。
  * - 上の欄: 題名・自治体名で絞り込む。Enter で条例Webアーカイブの検索（/search?simple=）を新しいタブで開く。
  * - 今のタブが例規の本文画面なら「開いている例規」を出し、☆ で登録できる（本文画面の content script に聞く）。
@@ -280,27 +280,73 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   /**
-   * 最新の版の ID を条例Webアーカイブに聞く（版を除いた ID で、収録が latest のもの）。分からなければ null
+   * 最新の版の ID を条例Webアーカイブに聞く（版を除いた ID で、収録が latest のもの）。
+   * reason: 'latest'＝最新の版がある、'notInLatest'＝最新の収録に無い（廃止等）、'failed'＝確かめられなかった（時間切れ・通信の失敗）
    * @param {string} key
-   * @returns {Promise<string|null>}
+   * @returns {Promise<{id: string|null, reason: 'latest'|'notInLatest'|'failed'}>}
    */
   async function resolveLatestId(key) {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(key)) return null;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(key)) return { id: null, reason: 'failed' };
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), RESOLVE_TIMEOUT_MS) : null;
     try {
       const params = new URLSearchParams({ wt: 'json', rows: '1', fl: 'id', q: `reiki_id:"${key}"`, fq: 'collection:latest' });
       const res = await fetch(`${SITE_ORIGIN}/api/reiki/select?${params}`, controller ? { signal: controller.signal } : undefined);
-      if (!res.ok) return null;
+      if (!res.ok) return { id: null, reason: 'failed' };
       const data = await res.json();
-      const doc = data && data.response && data.response.docs && data.response.docs[0];
-      return doc && /^[A-Za-z0-9_-]{1,64}$/.test(String(doc.id || '')) ? String(doc.id) : null;
+      const docs = data && data.response && data.response.docs;
+      if (!Array.isArray(docs)) return { id: null, reason: 'failed' };
+      const doc = docs[0];
+      return doc && /^[A-Za-z0-9_-]{1,64}$/.test(String(doc.id || ''))
+        ? { id: String(doc.id), reason: 'latest' }
+        : { id: null, reason: 'notInLatest' };
     } catch (e) {
       console.debug('egov-ext: 最新の版を確かめられませんでした:', e);
-      return null;
+      return { id: null, reason: 'failed' };
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  /**
+   * 版の ID の収録の時期（c2401-… → 「2024年1月収録」）。読めなければ空
+   * @param {string} id
+   * @returns {string}
+   */
+  function collectionLabel(id) {
+    const m = /^c(\d{2})(\d{2})-/.exec(String(id || ''));
+    if (!m) return '';
+    const month = Number(m[2]);
+    return month >= 1 && month <= 12 ? `20${m[1]}年${month}月収録` : '';
+  }
+
+  /**
+   * 最新の版を開けなかったとき、その行に理由と「登録した版を開く」ボタンを出す。
+   * 以前は知らせずに登録した版を開いており、古い版の条文を最新と思って読むおそれがあった
+   * @param {{id: string}} fav
+   * @param {HTMLElement|null} li
+   * @param {'notInLatest'|'failed'} reason
+   */
+  function showStaleWarning(fav, li, reason) {
+    if (!li) return;
+    li.classList.add('has-warning');
+    let box = li.querySelector('.law-warning');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'law-warning';
+      box.setAttribute('role', 'alert');
+      li.appendChild(box);
+    }
+    box.textContent = reason === 'notInLatest'
+      ? 'この例規は最新の収録にありません（廃止された等の可能性があります）。'
+      : '最新の版を確かめられませんでした（時間切れ・通信の失敗）。題名をもう一度押すと確かめ直します。';
+    const label = collectionLabel(fav.id);
+    const openOld = document.createElement('button');
+    openOld.type = 'button';
+    openOld.className = 'law-warning-open';
+    openOld.textContent = `登録した版${label ? `（${label}）` : ''}を開く`;
+    openOld.addEventListener('click', () => openTab(ext.getReikiPageUrl(fav.id)));
+    box.appendChild(openOld);
   }
 
   function openTab(url) {
@@ -312,7 +358,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (button.getAttribute('aria-busy') === 'true') return;
     button.setAttribute('aria-busy', 'true');
     const latest = await resolveLatestId(fav.key);
-    openTab(ext.getReikiPageUrl(latest || fav.id));
+    button.removeAttribute('aria-busy');
+    if (latest.id) {
+      openTab(ext.getReikiPageUrl(latest.id));
+      return;
+    }
+    showStaleWarning(fav, button.closest('li'), latest.reason);
   }
 
   /**
