@@ -1525,6 +1525,24 @@ window.egovExt = window.egovExt || {};
     ext.relatedReikiState.mounted = false;
   };
 
+  /**
+   * 別の例規へ移ったとき（content.js の lawIdChanged）に、前の例規の本文から学んだものを捨てる。
+   * 略称（「以下「条例」という。」）はその例規の中だけのもの。自治体・収録の時期・題名は消してから読み直す
+   * （URL に例規の ID が無い画面では、前の自治体を引き継いでしまうため）。
+   * 例規の覚え（reikiInfoCache）は自治体・収録の時期をキーに入れてあるので残す
+   */
+  ext.resetRelatedReikiPageState = function() {
+    const st = ext.relatedReikiState;
+    st.aliases.clear();
+    st.selfAliases.clear();
+    st.oldAliases.clear();
+    st.municipalityId = null;
+    st.collection = null;
+    st.thisReikiTitle = null;
+    // 国の法令の検出（別例規より先に走る）がこの例規の題名で自分を除けるよう、すぐ読み直す
+    updateContext();
+  };
+
   // テスト等での参照用エクスポート
   ext._relatedReikiInternals = {
     updateContext,

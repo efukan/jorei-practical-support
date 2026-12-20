@@ -20,7 +20,7 @@ window.egovExt = window.egovExt || {};
 
   // 内部状態管理
   ext.externalLawState = {
-    lawIdCache: new Map(),        // 法令名 -> law_id (例: '地方自治法' -> '322AC0000000067')
+    lawIdCache: new Map(),        // 法令名（法令番号が分かれば `法令名__法令番号`）-> law_id (例: '地方自治法' -> '322AC0000000067')
     // 検索したが e-Gov に見つからなかった法令名。記憶しておかないと、
     // 解決できない法令にホバーするたびデジタル庁のAPIへ問い合わせが飛ぶ。
     notFoundLaws: new Set(),      // 法令名（＋法令番号）のキー
@@ -416,6 +416,19 @@ window.egovExt = window.egovExt || {};
    * @param {string|null} [preferredLawNum=null] - 優先照合する法令番号 (例: "昭和22年法律第67号")
    * @returns {Promise<{lawId: string, officialTitle: string, lawNum: string|null}|null>}
    */
+  /**
+   * 法令の覚えのキー。法令番号が分かれば番号も入れる（同じ名前の法律＝年ごとの「…の一部を改正する法律」等が、
+   * 最初に引いたものに寄らないように）
+   * @param {string} name
+   * @param {string|null} lawNum
+   * @returns {string}
+   */
+  function lawCacheKey(name, lawNum) {
+    if (!lawNum) return name;
+    const norm = ext.normalizeLawNum ? ext.normalizeLawNum(lawNum) : lawNum;
+    return norm ? `${name}__${norm}` : name;
+  }
+
   async function fetchLawInfo(lawName, preferredLawNum = null) {
     if (!lawName) return null;
     const cleanName = lawName.trim();
@@ -426,10 +439,11 @@ window.egovExt = window.egovExt || {};
       targetLawNum = ext.externalLawState.knownLaws.get(cleanName).rawLawNum;
     }
 
-    if (ext.externalLawState.lawIdCache.has(cleanName) && ext.externalLawState.lawTitleCache.has(cleanName)) {
+    const cacheKey = lawCacheKey(cleanName, targetLawNum);
+    if (ext.externalLawState.lawIdCache.has(cacheKey) && ext.externalLawState.lawTitleCache.has(cacheKey)) {
       return {
-        lawId: ext.externalLawState.lawIdCache.get(cleanName),
-        officialTitle: ext.externalLawState.lawTitleCache.get(cleanName),
+        lawId: ext.externalLawState.lawIdCache.get(cacheKey),
+        officialTitle: ext.externalLawState.lawTitleCache.get(cacheKey),
         lawNum: targetLawNum || null
       };
     }
@@ -512,8 +526,13 @@ window.egovExt = window.egovExt || {};
             || cleanName;
           const returnedLawNum = (matched.law_info && matched.law_info.law_num) || targetLawNum || null;
 
-          ext.externalLawState.lawIdCache.set(cleanName, id);
-          ext.externalLawState.lawTitleCache.set(cleanName, officialTitle);
+          ext.externalLawState.lawIdCache.set(cacheKey, id);
+          ext.externalLawState.lawTitleCache.set(cacheKey, officialTitle);
+          // 番号なしで引く分（名称だけの言及）は、今までどおり最初に見つかったものを使う
+          if (!ext.externalLawState.lawIdCache.has(cleanName)) {
+            ext.externalLawState.lawIdCache.set(cleanName, id);
+            ext.externalLawState.lawTitleCache.set(cleanName, officialTitle);
+          }
           ext.externalLawState.lawIdCache.set(officialTitle, id);
           ext.externalLawState.lawTitleCache.set(officialTitle, officialTitle);
           ext.externalLawState.lawTitleCache.set(id, officialTitle);
@@ -1535,7 +1554,7 @@ window.egovExt = window.egovExt || {};
           a.setAttribute('title', m.tooltipTitle);
 
           // すでに lawId がキャッシュされていれば、即時に正式な href を付与
-          const cachedLawId = ext.externalLawState.lawIdCache.get(m.resolvedLawName);
+          const cachedLawId = ext.externalLawState.lawIdCache.get(lawCacheKey(m.resolvedLawName, m.rawLawNum));
           const initialHref = cachedLawId
             ? `https://laws.e-gov.go.jp/law/${encodeURIComponent(cachedLawId)}`
             : 'https://laws.e-gov.go.jp/';
@@ -1547,7 +1566,7 @@ window.egovExt = window.egovExt || {};
 
           // ホバー（mouseenter）時にバックグラウンドで lawId を先行取得（プリフェッチ）
           a.addEventListener('mouseenter', () => {
-            if (!ext.externalLawState.lawIdCache.has(m.resolvedLawName)) {
+            if (!ext.externalLawState.lawIdCache.has(lawCacheKey(m.resolvedLawName, m.rawLawNum))) {
               fetchLawInfo(m.resolvedLawName, m.rawLawNum).then(info => {
                 if (info && info.lawId) {
                   const resolvedUrl = `https://laws.e-gov.go.jp/law/${encodeURIComponent(info.lawId)}`;
@@ -1564,7 +1583,7 @@ window.egovExt = window.egovExt || {};
           // クリック時のフォールバック処理（未解決時に即時API取得して遷移）
           a.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const currentId = ext.externalLawState.lawIdCache.get(m.resolvedLawName);
+            const currentId = ext.externalLawState.lawIdCache.get(lawCacheKey(m.resolvedLawName, m.rawLawNum));
             if (isNestedInA || !currentId) {
               e.preventDefault();
               try {
@@ -1882,6 +1901,17 @@ window.egovExt = window.egovExt || {};
     if (ext.externalLawState.aliases) {
       ext.externalLawState.aliases.clear();
     }
+  };
+
+  /**
+   * 別の例規へ移ったとき（content.js の lawIdChanged）に、前の例規の本文から学んだものを捨てる。
+   * 初出の法令番号（knownLaws）・略称（「以下「法」という。」）・「同法」の文脈は例規ごとのもの。
+   * e-Gov から引いた法令の覚え（法令名・番号 → law_id、XML）は例規によらないので残す
+   */
+  ext.resetExternalLawPageState = function() {
+    ext.externalLawState.knownLaws.clear();
+    ext.externalLawState.aliases.clear();
+    ext.externalLawState.lastExtLawRef = null;
   };
 
   // テスト用・内部連携用のヘルパー関数公開

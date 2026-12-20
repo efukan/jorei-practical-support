@@ -354,6 +354,10 @@ window.egovExt = window.egovExt || {};
       }
       // 戻り先は前の例規の行なので捨てる
       if (ext.clearReturnStack) ext.clearReturnStack();
+      // 前の例規の本文から学んだ略称・初出の法令番号・自治体を捨てる（サイトの中で別の自治体の例規へ移ったとき、
+      // 前の例規の略称や前の自治体で引くことがあった）
+      if (ext.resetExternalLawPageState) ext.resetExternalLawPageState();
+      if (ext.resetRelatedReikiPageState) ext.resetRelatedReikiPageState();
     }
 
     if (forceReset) {

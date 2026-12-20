@@ -1734,6 +1734,54 @@ async function main() {
     assert.strictEqual(f.doc.querySelectorAll('.egov-ext-deleg').length, 0, '全体オフで外す');
   });
 
+  await runTest('サイトの中で別の例規へ移ったら、前の例規の略称・初出の法令番号・自治体を使わない', async () => {
+    const FIRST = [
+      d1('zA10:::0::1:', '○テスト町情報公開条例施行規則'),
+      d1('hL20:::2:1', '<b>第１条</b>　この規則は、テスト町情報公開条例（令和元年条例第１号。以下「条例」という。）及び地方自治法（昭和２２年法律第６７号。以下「法」という。）の施行に関し必要な事項を定める。')
+    ].join('');
+    const SECOND = [
+      d1('zA10:::0::1:', '○別市手数料条例'),
+      d1('hL20:::2:1', '<b>第１条</b>　この条例は、手数料に関し必要な事項を定める。')
+    ].join('');
+    const f = await setupFullPage(FIRST, { url: 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-012025-11111111' });
+    const rs = f.ext.relatedReikiState;
+    assert.strictEqual(rs.aliases.get('条例'), 'テスト町情報公開条例');
+    assert.strictEqual(rs.municipalityId, '012025');
+    assert(f.ext.externalLawState.aliases.has('法'), '前提: 国の法令の略称を学ぶ');
+
+    // Vue の画面の移り方: URL を変え、本文を描き替える
+    f.w.history.pushState({}, '', '/reiki/c2607-342092-22222222');
+    f.ext.getLawBody().innerHTML = SECOND;
+    await f.idle();
+    for (let i = 0; i < 100 && rs.municipalityId !== '342092'; i++) await new Promise(r => setTimeout(r, 10));
+    await f.idle();
+    assert.strictEqual(rs.municipalityId, '342092', '自治体を読み直していない');
+    assert(!rs.aliases.has('条例'), '前の例規の略称「条例」が残っている');
+    assert(!f.ext.externalLawState.aliases.has('法'), '前の例規の国の法令の略称「法」が残っている');
+    assert(!f.ext.externalLawState.knownLaws.has('地方自治法'), '前の例規の初出の法令番号が残っている');
+    assert.strictEqual(rs.thisReikiTitle && rs.thisReikiTitle.replace(/^○/, ''), '別市手数料条例');
+  });
+
+  await runTest('国の法令: 同じ名前の法令は、法令番号が違えば別のものとして覚える', async () => {
+    const q = await setupPage('<div id="h:x">○テスト</div>');
+    const calls = [];
+    q.w.fetch = async (url) => {
+      const u = decodeURIComponent(String(url));
+      calls.push(u);
+      const id = u.includes('令和二年法律第一号') ? 'A2020' : (u.includes('令和三年法律第二号') ? 'A2021' : 'A0');
+      return { ok: true, status: 200, json: async () => ({ laws: [{ law_info: { law_id: id, law_num: u.split('law_num=')[1] || '' }, revision_info: { law_title: '架空法の一部を改正する法律' } }] }) };
+    };
+    const fetchLawInfo = q.ext.fetchLawInfo;
+    assert(fetchLawInfo, '前提: fetchLawInfo を取り出せる');
+    const a = await fetchLawInfo('架空法の一部を改正する法律', '令和2年法律第1号');
+    const b = await fetchLawInfo('架空法の一部を改正する法律', '令和3年法律第2号');
+    assert.strictEqual(a.lawId, 'A2020');
+    assert.strictEqual(b.lawId, 'A2021', '最初に引いた同じ名前の法令に寄っている');
+    const again = calls.length;
+    assert.strictEqual((await fetchLawInfo('架空法の一部を改正する法律', '令和3年法律第2号')).lawId, 'A2021');
+    assert.strictEqual(calls.length, again, '同じ番号は覚えたものを使う');
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);
