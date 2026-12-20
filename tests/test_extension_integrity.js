@@ -228,6 +228,109 @@ async function main() {
     assert.strictEqual(created.pop(), 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-342092-03230958');
   });
 
+  await runAsyncTest('設定の保存: 失敗したら画面を保存済みの設定に戻して一言出し、色はドラッグ中に保存しない', async () => {
+    // 同期の書き込みの上限に届いた状態（set が失敗する）
+    const makeChrome = (sync, writes, sent, failSet) => ({
+      storage: {
+        sync: {
+          get: async (keys) => (typeof keys === 'string' ? (sync[keys] === undefined ? {} : { [keys]: sync[keys] }) : { ...sync }),
+          set: async (obj) => {
+            writes.push(obj);
+            if (failSet()) throw new Error('MAX_WRITE_OPERATIONS_PER_MINUTE quota exceeded');
+            // 本物の保存と同じく、写しを持つ（画面の settings と同じものを持たない）
+            Object.assign(sync, JSON.parse(JSON.stringify(obj)));
+          },
+          remove: async () => {}
+        },
+        onChanged: { addListener() {} }
+      },
+      tabs: {
+        query: async () => [{ id: 10, url: 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-012025-11111111' }],
+        sendMessage: async (tabId, msg) => { sent.push(msg); return undefined; },
+        create: () => {}
+      },
+      runtime: { openOptionsPage: () => {}, getManifest: () => ({ version: '9.9.9' }) }
+    });
+
+    // ポップアップ
+    {
+      const sync = { egovSettings: { global: true, dim: true } };
+      const writes = [];
+      const sent = [];
+      let fail = true;
+      const dom = new JSDOM(popupHtml, {
+        runScripts: 'dangerously',
+        url: 'chrome-extension://ext/popup.html',
+        beforeParse(window) {
+          window.chrome = makeChrome(sync, writes, sent, () => fail);
+          window.fetch = async () => ({ ok: true, json: async () => ({ response: { docs: [] } }) });
+          window.close = () => {};
+        }
+      });
+      const w = dom.window;
+      w.eval(fs.readFileSync(path.join(ROOT_DIR, 'js/favorites.js'), 'utf8'));
+      w.eval(popupJs);
+      await new Promise(r => setTimeout(r, 40));
+      const dim = w.document.getElementById('feature-dim');
+      assert.strictEqual(dim.checked, true);
+      dim.checked = false;
+      dim.dispatchEvent(new w.Event('change'));
+      await new Promise(r => setTimeout(r, 20));
+      assert.strictEqual(dim.checked, true, '保存できなかったのにスイッチが切り替わって見える');
+      const notice = w.document.getElementById('settings-notice');
+      assert(!notice.hidden && notice.textContent.includes('保存できませんでした'), '保存の失敗を出していない');
+      assert(!sent.some(m => m.type === 'SETTINGS_CHANGED'), '保存できなかった設定をタブに伝えている');
+      fail = false;
+      dim.checked = false;
+      dim.dispatchEvent(new w.Event('change'));
+      await new Promise(r => setTimeout(r, 20));
+      assert.strictEqual(sync.egovSettings.dim, false);
+      assert(sent.some(m => m.type === 'SETTINGS_CHANGED'));
+    }
+
+    // 詳細設定画面
+    {
+      const sync = { egovSettings: { global: true, definitionColor: '#6a4b8c' } };
+      const writes = [];
+      const sent = [];
+      let fail = false;
+      const dom = new JSDOM(optionsHtml, {
+        runScripts: 'dangerously',
+        pretendToBeVisual: true,
+        url: 'chrome-extension://ext/options.html',
+        beforeParse(window) {
+          window.chrome = makeChrome(sync, writes, sent, () => fail);
+        }
+      });
+      const w = dom.window;
+      w.eval(fs.readFileSync(path.join(ROOT_DIR, 'js/options.js'), 'utf8'));
+      await new Promise(r => setTimeout(r, 40));
+      const picker = w.document.getElementById('def-color-picker');
+      ['#112233', '#223344', '#334455', '#445566'].forEach(c => {
+        picker.value = c;
+        picker.dispatchEvent(new w.Event('input'));
+      });
+      await new Promise(r => setTimeout(r, 60));
+      assert.strictEqual(writes.length, 0, '色を選んでいる間（input）に保存している');
+      assert(sent.some(m => m.settings && m.settings.definitionColor === '#445566'), '選んでいる色をタブに伝えていない');
+      picker.dispatchEvent(new w.Event('change'));
+      await new Promise(r => setTimeout(r, 20));
+      assert.strictEqual(writes.length, 1, `色を決めたときに1回だけ保存する（${writes.length}回）`);
+      assert.strictEqual(sync.egovSettings.definitionColor, '#445566');
+
+      // 保存に失敗したら、画面とタブを保存済みの色に戻し、一言出す
+      fail = true;
+      sent.length = 0;
+      picker.value = '#998877';
+      picker.dispatchEvent(new w.Event('change'));
+      await new Promise(r => setTimeout(r, 30));
+      assert.strictEqual(picker.value, '#445566', '保存できなかった色のまま');
+      assert(sent.some(m => m.settings && m.settings.definitionColor === '#445566'), 'タブを保存済みの色に戻していない');
+      const err = w.document.getElementById('save-error');
+      assert(!err.hidden && err.textContent.includes('保存できませんでした'));
+    }
+  });
+
   runTest('popup.html が 2段グリッド (settings-grid) 構造を採用していること', () => {
     const grids = popupDoc.querySelectorAll('.settings-grid');
     assert(grids.length >= 2, 'popup.html に settings-grid が2セクション以上存在する');

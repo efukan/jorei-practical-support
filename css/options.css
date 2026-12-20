@@ -578,6 +578,29 @@ body.global-off .setting-card {
  * SVGアイコン）のみ個別に上書きする。
  * ※ 条例ページ上のホバーポップアップは、サイト自体がライトテーマ固定のため対象外。
  */
+/* 設定を保存できなかったときのお知らせ（画面の下に浮かせる） */
+.save-error {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  z-index: 20;
+  transform: translateX(-50%);
+  max-width: calc(100% - 40px);
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid #f3c2c2;
+  border-radius: 10px;
+  background: #fff5f5;
+  color: #8a1f1f;
+  font-size: 13px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+}
+.save-error[hidden] { display: none; }
+
+@media (prefers-color-scheme: dark) {
+  .save-error { background: #3a1d1d; border-color: #7a3434; color: #ffd7d7; }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --md-sys-color-background: #1B1C1E;

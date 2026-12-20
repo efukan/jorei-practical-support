@@ -118,12 +118,54 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   updateGlobalState();
 
+  /** 画面のスイッチ・選択欄を settings に合わせる */
+  function reflectSettings() {
+    for (const key in toggles) {
+      if (toggles[key] && settings[key] !== undefined) toggles[key].checked = settings[key];
+    }
+    for (const key in selects) {
+      if (selects[key] && settings[key] !== undefined) selects[key].value = settings[key];
+    }
+    updateGlobalState();
+  }
+
+  const settingsNotice = document.getElementById('settings-notice');
+  let settingsNoticeTimer = null;
+
+  /**
+   * 設定を保存する。失敗したとき（同期の書き込みの上限＝1分120回・容量等）は、保存されている設定に画面を戻し、一言出す。
+   * 以前は失敗を受け止めず、スイッチが切り替わって見えるだけで保存されていなかった
+   * @returns {Promise<boolean>} 保存できたか
+   */
+  async function saveSettings() {
+    try {
+      await chrome.storage.sync.set({ egovSettings: settings });
+      return true;
+    } catch (e) {
+      console.debug('egov-ext: 設定を保存できませんでした:', e);
+      try {
+        const result = await chrome.storage.sync.get('egovSettings');
+        settings = { ...defaultSettings, ...((result && result.egovSettings) || {}) };
+      } catch (e2) {
+        console.debug('egov-ext: 設定を読み直せませんでした:', e2);
+      }
+      reflectSettings();
+      if (settingsNotice) {
+        settingsNotice.textContent = '設定を保存できませんでした。少し待ってから、もう一度切り替えてください。';
+        settingsNotice.hidden = false;
+        clearTimeout(settingsNoticeTimer);
+        settingsNoticeTimer = setTimeout(() => { settingsNotice.hidden = true; }, 6000);
+      }
+      return false;
+    }
+  }
+
   // Handle changes for toggles
   for (const key in toggles) {
     if (toggles[key]) {
       toggles[key].addEventListener('change', async (e) => {
         settings[key] = e.target.checked;
-        await chrome.storage.sync.set({ egovSettings: settings });
+        if (!(await saveSettings())) return;
         
         if (key === 'global') {
           updateGlobalState();
@@ -146,7 +188,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (selects[key]) {
       selects[key].addEventListener('change', async (e) => {
         settings[key] = e.target.value;
-        await chrome.storage.sync.set({ egovSettings: settings });
+        if (!(await saveSettings())) return;
 
         const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
         if (tabs.length > 0) {

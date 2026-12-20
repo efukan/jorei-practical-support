@@ -184,6 +184,52 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   updateGlobalState();
 
+  /** 画面のスイッチ・選択欄・色を settings に合わせる */
+  function reflectSettings() {
+    for (const key in toggles) {
+      if (toggles[key] && settings[key] !== undefined) toggles[key].checked = settings[key];
+    }
+    for (const key in selects) {
+      if (selects[key] && settings[key] !== undefined) selects[key].value = settings[key];
+    }
+    syncColorUI();
+    syncReadingPreview();
+    updateGlobalState();
+  }
+
+  const saveError = document.getElementById('save-error');
+  let saveErrorTimer = null;
+
+  /**
+   * 設定を保存する。失敗したとき（同期の書き込みの上限＝1分120回・容量等）は、保存されている設定に画面を戻し、一言出す。
+   * 以前は失敗を受け止めず、スイッチが切り替わって見えるだけで保存されていなかった
+   * @returns {Promise<boolean>} 保存できたか
+   */
+  async function saveSettings() {
+    try {
+      await chrome.storage.sync.set({ egovSettings: settings });
+      return true;
+    } catch (e) {
+      console.debug('egov-ext: 設定を保存できませんでした:', e);
+      try {
+        const result = await chrome.storage.sync.get('egovSettings');
+        settings = { ...defaultSettings, ...((result && result.egovSettings) || {}) };
+      } catch (e2) {
+        console.debug('egov-ext: 設定を読み直せませんでした:', e2);
+      }
+      reflectSettings();
+      // 色を選んでいる間に先に伝えた分（下の colorPicker の input）も、保存されている設定に戻す
+      broadcast(settings);
+      if (saveError) {
+        saveError.textContent = '設定を保存できませんでした。少し待ってから、もう一度変えてください。';
+        saveError.hidden = false;
+        clearTimeout(saveErrorTimer);
+        saveErrorTimer = setTimeout(() => { saveError.hidden = true; }, 8000);
+      }
+      return false;
+    }
+  }
+
   // 開いているすべての条例DBタブに変更後の設定内容を通知する
   async function broadcast(newSettings) {
     const tabs = await chrome.tabs.query({});
@@ -200,7 +246,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (toggles[key]) {
       toggles[key].addEventListener('change', async (e) => {
         settings[key] = e.target.checked;
-        await chrome.storage.sync.set({ egovSettings: settings });
+        if (!(await saveSettings())) return;
         
         if (key === 'global') {
           updateGlobalState();
@@ -220,7 +266,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (key === 'fontSize' || key === 'lineHeight' || key === 'fontFamily') {
           syncReadingPreview();
         }
-        await chrome.storage.sync.set({ egovSettings: settings });
+        if (!(await saveSettings())) return;
         broadcast(settings);
       });
     }
@@ -234,19 +280,32 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!selectedColor) return;
         settings.definitionColor = selectedColor;
         syncColorUI();
-        await chrome.storage.sync.set({ egovSettings: settings });
+        if (!(await saveSettings())) return;
         broadcast(settings);
       });
     });
   }
 
-  // カラーピッカーの変更
+  // カラーピッカーの変更。
+  // 選んでいる間（input）は画面とタブの色だけ変え、保存は決めたとき（change）に1回だけにする。
+  // 以前は input のたびに保存し、ドラッグですぐに同期の書き込みの上限（1分120回）に届いて、
+  // その間はほかの設定・お気に入りの保存も失敗していた
   if (colorPicker) {
-    colorPicker.addEventListener('input', async (e) => {
-      const pickedColor = e.target.value;
-      settings.definitionColor = pickedColor;
+    let broadcastQueued = false;
+    colorPicker.addEventListener('input', (e) => {
+      settings.definitionColor = e.target.value;
       syncColorUI();
-      await chrome.storage.sync.set({ egovSettings: settings });
+      if (broadcastQueued) return;
+      broadcastQueued = true;
+      requestAnimationFrame(() => {
+        broadcastQueued = false;
+        broadcast(settings);
+      });
+    });
+    colorPicker.addEventListener('change', async (e) => {
+      settings.definitionColor = e.target.value;
+      syncColorUI();
+      if (!(await saveSettings())) return;
       broadcast(settings);
     });
   }

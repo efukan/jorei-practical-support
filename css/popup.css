@@ -543,6 +543,17 @@ body.global-off .setting-card {
   border-radius: 8px;
 }
 
+/* 設定を保存できなかったとき。設定の欄をスクロールしていても見えるよう、画面の下に浮かせる */
+.settings-notice {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+  background: linear-gradient(var(--md-comp-danger-bg), var(--md-comp-danger-bg)), var(--md-sys-color-surface);
+  box-shadow: 0 0 0 1px var(--md-comp-danger), 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
 /* ----- 開いている例規・お気に入りの一覧 ----- */
 .section-count {
   font-weight: 600;
