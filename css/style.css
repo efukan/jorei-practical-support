@@ -1712,6 +1712,17 @@ a.egov-ext-related-reiki-link:focus {
   text-align: center;
 }
 
+/* 廃止された例規の廃止前の版を出しているときの断り（吹き出しの見出しの下） */
+.egov-ext-related-reiki-abolished {
+  margin: 6px 0 0;
+  padding: 4px 8px;
+  border-left: 3px solid #b45309;
+  background: rgba(180, 83, 9, 0.08);
+  color: #7c2d12;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 
 /* ==========================================================================
    9の2. 委任先の規則（「規則で定める」。delegation.js）

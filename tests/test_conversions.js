@@ -1852,6 +1852,54 @@ async function main() {
     }
   });
 
+  await runTestAsync('別の例規: 廃止された例規は、廃止前の最後の版を、廃止と添えて出す（問い合わせは増やさない）', async () => {
+    const { fetchReikiInfo, pickReikiDoc, buildRelatedReikiPreviewDOM } = ext._relatedReikiInternals;
+    const st = ext.relatedReikiState;
+    const origWindowFetch = window.fetch;
+    const origGlobalFetch = global.fetch;
+    const calls = [];
+    const ABOLISHED = { id: 'c2301-011002-28881978', title: '架空個人情報保護条例', collection: ['c2301', 'c2207', 'deleted'],
+      content: '<div id="l1"><div id="l2">第１条　この条例は、個人情報の保護を目的とする。</div></div>' };
+    const mock = async (url) => {
+      const u = decodeURIComponent(String(url));
+      calls.push(u);
+      // 今の時期（c2607）には無く、最新の版か廃止された例規の問い合わせで、廃止前の最後の版が返る
+      const docs = u.includes('collection:deleted') ? [ABOLISHED] : [];
+      return { ok: true, status: 200, json: async () => ({ response: { docs } }) };
+    };
+    window.fetch = mock;
+    global.fetch = mock;
+    st.reikiInfoCache.clear(); st.inFlightFetches.clear(); st.failedTitles.clear();
+    st.municipalityId = '011002';
+    st.collection = 'c2607';
+    try {
+      const info = await fetchReikiInfo('架空個人情報保護条例', true);
+      assert.strictEqual(info && info.id, 'c2301-011002-28881978', '廃止前の版を出していない');
+      assert.strictEqual(calls.length, 2, '問い合わせは今の時期と、最新の版か廃止された例規の2回まで');
+      assert(calls[1].includes('(collection:latest OR collection:deleted)'), calls[1]);
+      assert(calls[1].includes('{!collapse field=reiki_id sort="id desc"}'), '版をまとめて最後の版だけにしていない');
+      assert(calls.every(u => /fl=[^&]*collection/.test(u)), '版の印（collection）を取っていない');
+      assert.strictEqual(ext.isAbolishedReiki(info), true);
+      assert.strictEqual(ext.reikiVersionLabel(info.id), '2023年1月');
+
+      const dom = buildRelatedReikiPreviewDOM(info, '1', '第１条');
+      const note = dom.querySelector('.egov-ext-related-reiki-abolished');
+      assert(note && note.textContent.includes('廃止された例規です') && note.textContent.includes('2023年1月収録'), '廃止を添えていない');
+      assert(dom.textContent.includes('個人情報の保護を目的とする'));
+      assert(dom.querySelector('.egov-ext-related-reiki-link-btn').textContent.includes('廃止前の版'));
+
+      // 今も生きている例規には添えない。同じ題名の今の例規と廃止された例規があれば、今の例規を選ぶ
+      const alive = { id: 'c2607-011002-1', title: '架空個人情報保護条例', collection: ['c2607', 'latest'] };
+      assert.strictEqual(ext.isAbolishedReiki(alive), false);
+      assert.strictEqual(pickReikiDoc([ABOLISHED, alive], '架空個人情報保護条例'), alive);
+      assert.strictEqual(buildRelatedReikiPreviewDOM(Object.assign({ content: ABOLISHED.content }, alive), '1', '第１条').querySelector('.egov-ext-related-reiki-abolished'), null);
+    } finally {
+      window.fetch = origWindowFetch;
+      global.fetch = origGlobalFetch;
+      st.reikiInfoCache.clear(); st.inFlightFetches.clear(); st.failedTitles.clear();
+    }
+  });
+
   await runTestAsync('通信: 時間切れで止まらない・時間切れは取り直さない・届いたデータの読み違いを通信の失敗にしない', async () => {
     const origWindowFetch = window.fetch;
     const origGlobalFetch = global.fetch;

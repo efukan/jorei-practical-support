@@ -547,14 +547,42 @@ window.egovExt = window.egovExt || {};
     if (!Array.isArray(docs) || docs.length === 0) return null;
     const want = normalizeReikiTitle(title);
     if (!want) return null;
-    const exact = docs.find(d => d && normalizeReikiTitle(d.title) === want);
-    if (exact) return exact;
-    return docs.find(d => {
+    // 同じ題名の、今の例規と廃止された例規（廃止後に同じ題名で作り直した等）が両方あれば、今の例規を選ぶ
+    const best = (list) => list.find(d => !isAbolishedReiki(d)) || list[0] || null;
+    const exact = docs.filter(d => d && normalizeReikiTitle(d.title) === want);
+    if (exact.length) return best(exact);
+    return best(docs.filter(d => {
       const got = d ? normalizeReikiTitle(d.title) : '';
       if (got.length <= want.length || !got.endsWith(want)) return false;
       return /^[^の]{1,10}[都道府県市町村区]$/.test(got.slice(0, got.length - want.length));
-    }) || null;
+    }));
   }
+
+  /**
+   * 廃止された例規の版か。条例Webアーカイブは、廃止された例規の版すべての collection に deleted を付ける
+   * （今も生きている例規の古い版には付かない。2026-12-21 に札幌市の例規で確かめた）
+   * @param {Object} doc
+   * @returns {boolean}
+   */
+  function isAbolishedReiki(doc) {
+    const c = doc && doc.collection;
+    const list = Array.isArray(c) ? c : (c ? [c] : []);
+    return list.includes('deleted') && !list.includes('latest');
+  }
+
+  /**
+   * 版の ID の収録の時期（c2301-… → 「2023年1月」）。読めなければ空
+   * @param {string} id
+   * @returns {string}
+   */
+  function reikiVersionLabel(id) {
+    const m = /^c(\d{2})(\d{2})-/.exec(String(id || ''));
+    if (!m) return '';
+    const month = Number(m[2]);
+    return month >= 1 && month <= 12 ? `20${m[1]}年${month}月` : '';
+  }
+  ext.isAbolishedReiki = isAbolishedReiki;
+  ext.reikiVersionLabel = reikiVersionLabel;
 
   /** 題名の確かめのために取る件数（本文も付けて取るので、多くはしない） */
   const REIKI_LOOKUP_ROWS = 5;
@@ -591,12 +619,12 @@ window.egovExt = window.egovExt || {};
     const promise = (async () => {
       try {
         const fl = needContent
-          ? 'id,title,municipality_id,reiki_numbers,content'
-          : 'id,title,municipality_id,reiki_numbers';
+          ? 'id,title,municipality_id,reiki_numbers,collection,content'
+          : 'id,title,municipality_id,reiki_numbers,collection';
         const base = `/api/reiki/select?wt=json&rows=${REIKI_LOOKUP_ROWS}&fl=${fl}&q=title:"${encodeURIComponent(cleanTitle)}"`;
 
-        const query = async (fq) => {
-          const res = await ext.fetchWithRetry(`${base}&fq=${encodeURIComponent(fq)}`);
+        const query = async (fq, extra = '') => {
+          const res = await ext.fetchWithRetry(`${base}&fq=${encodeURIComponent(fq)}${extra}`);
           // サーバーの一時的な不調を「収録なし」と記憶しないよう、失敗として扱う
           if (ext.isTemporaryHttpStatus(res.status)) {
             const httpErr = new Error(`条例Webアーカイブから応答を得られませんでした（${res.status}）`);
@@ -608,12 +636,18 @@ window.egovExt = window.egovExt || {};
           return pickReikiDoc(docs, cleanTitle);
         };
 
-        // 自治体の中で、今の収録の時期 → 最新の版（collection:latest）の順に探す。
-        // 時期の指定を外すと、どの時期の版が返るかが決まらない
+        // 自治体の中で、今の収録の時期 → 最新の版か廃止された例規、の順に探す。
+        // 時期の指定を外すと、どの時期の版が返るかが決まらない。
+        // 廃止された例規は版ごとに別の文書（どれにも deleted が付く）なので、例規ごとにまとめて（collapse）
+        // ID の新しい版＝廃止前の最後の版だけを返させる（問い合わせは1回のまま）
+        const LATEST_OR_ABOLISHED = `&fq=${encodeURIComponent('{!collapse field=reiki_id sort="id desc"}')}`;
         const searchIn = async (id) => {
-          let found = await query(collection ? `municipality_id:${id} AND collection:${collection}` : `municipality_id:${id} AND collection:latest`);
-          if (!found && collection && collection !== 'latest') {
-            found = await query(`municipality_id:${id} AND collection:latest`);
+          let found = null;
+          if (collection && collection !== 'latest') {
+            found = await query(`municipality_id:${id} AND collection:${collection}`);
+          }
+          if (!found) {
+            found = await query(`municipality_id:${id} AND (collection:latest OR collection:deleted)`, LATEST_OR_ABOLISHED);
           }
           return found;
         };
@@ -851,6 +885,16 @@ window.egovExt = window.egovExt || {};
 
     wrap.appendChild(header);
 
+    // 廃止された例規は、廃止前の最後の版を出していることを添える
+    const abolished = isAbolishedReiki(info);
+    if (abolished) {
+      const note = document.createElement('p');
+      note.className = 'egov-ext-related-reiki-abolished';
+      const when = reikiVersionLabel(info.id);
+      note.textContent = `廃止された例規です。廃止前の最後の版${when ? `（${when}収録）` : ''}を出しています。`;
+      wrap.appendChild(note);
+    }
+
     // 2. 本文
     const body = document.createElement('div');
     body.className = 'egov-ext-related-reiki-body';
@@ -883,7 +927,9 @@ window.egovExt = window.egovExt || {};
     link.href = `/reiki/${info.id}`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.textContent = '条例Webアーカイブで例規全文を開く（別タブ） ↗';
+    link.textContent = abolished
+      ? '条例Webアーカイブで廃止前の版の全文を開く（別タブ） ↗'
+      : '条例Webアーカイブで例規全文を開く（別タブ） ↗';
     footer.appendChild(link);
 
     wrap.appendChild(footer);
@@ -1354,6 +1400,11 @@ window.egovExt = window.egovExt || {};
                   link.href = `/reiki/${info.id}`;
                 } else {
                   link.dataset.destHref = `/reiki/${info.id}`;
+                }
+                if (isAbolishedReiki(info) && !link.dataset.egovAbolished) {
+                  link.dataset.egovAbolished = 'true';
+                  const when = reikiVersionLabel(info.id);
+                  link.title = `${link.title}\n廃止された例規です。廃止前の最後の版${when ? `（${when}収録）` : ''}を開きます。`;
                 }
               }
             }, PREFETCH_DELAY_MS);
