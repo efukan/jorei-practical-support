@@ -2019,6 +2019,26 @@ async function main() {
     assert(btn.style.marginRight.includes('1em'), btn.outerHTML);
   });
 
+  await runTest('目次: 節のある章（目次でも条の範囲が付かない）を、本則の章と取り違えない', async () => {
+    const { ext } = await setupPage(textLines([
+      '○テスト規則', '目次', '第１章　総則(第１条)', '第２章　予算', '第１節　調製(第２条)', '第２節　執行(第３条)', '附則',
+      '第１章　総則', '第１条　趣旨。', '第２章　予算', '第１節　調製', '第２条　調製する。', '第２節　執行', '第３条　執行する。'
+    ]));
+    ext.scanArticlesAndTOC();
+    assert.deepStrictEqual(Array.from(ext.jumpState.tocItems, t => t.title.replace(/[\s　]+/g, ' ').slice(0, 6)),
+      ['第１章 総則', '第１条', '第２章 予算', '第１節 調製', '第２条', '第２節 執行', '第３条']);
+  });
+
+  await runTest('目次: 「前文」の行で目次を終わりにせず、章ごとの「第１節」をどれも出す', async () => {
+    const { ext } = await setupPage(textLines([
+      '○テスト条例', '目次', '前文', '第１章　総則(第１条)', '第２章　管理', '第１節　通則(第２条)', '附則',
+      '前の文である。', '第１章　総則', '第１節　通則', '第１条　趣旨。', '第２章　管理', '第１節　通則', '第２条　管理する。'
+    ]));
+    ext.scanArticlesAndTOC();
+    assert.deepStrictEqual(Array.from(ext.jumpState.tocItems, t => t.title.replace(/[\s　]+/g, ' ').slice(0, 6)),
+      ['第１章 総則', '第１節 通則', '第１条', '第２章 管理', '第１節 通則', '第２条']);
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);

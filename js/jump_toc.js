@@ -154,8 +154,8 @@ window.egovExt = window.egovExt || {};
     // 「目次」見出しそのもの（入れ子の親要素が同じテキストを繰り返し返すため）
     if (/^目\s*次$/.test(t)) return true;
 
-    // 単独の「附則」「付則」「本則」（目次の末尾に並ぶ項目）
-    if (/^(?:[附付]\s*則|本\s*則)$/.test(t)) return true;
+    // 単独の「附則」「付則」「本則」（目次の末尾に並ぶ項目）と「前文」（目次の先頭に並ぶ項目）
+    if (/^(?:[附付]\s*則|本\s*則|前\s*文)$/.test(t)) return true;
 
     // 章・編・節・款・目の見出し＋条範囲（例:「第1章　総則(第1条・第2条)」「第2章　管理(第4条―第24条)」）
     const NUM = '[0-9\uff10-\uff19一二三四五六七八九十百千万]+';
@@ -166,6 +166,34 @@ window.egovExt = window.egovExt || {};
       return new RegExp('[（(]\\s*第' + NUM + '条').test(t);
     }
 
+    return false;
+  }
+
+  /** 見出しの単位（上から順） */
+  const HEADING_UNITS = ['編', '章', '節', '款', '目'];
+
+  /** 目次の中の章見出しかを見るとき、何行先まで読むか（1行の要素が入れ子で何度も出るぶんの余裕を含む） */
+  const TOC_LOOKAHEAD = 40;
+
+  /**
+   * 条の範囲の付かない章見出し（「第２章　予算」）が、まだ目次の中の行か。
+   * 下に節がある章は、目次でも範囲が付かない（範囲は「第１節　予算の調製(第３条―第１０条)」に付く）。
+   * 条・条の見出しに着くより先に、範囲の付いた見出しがあれば目次の中とみなす。
+   * @param {HTMLElement[]} lines
+   * @param {number} at - 章見出しの行の位置
+   * @returns {boolean}
+   */
+  function isChapterInsideTOC(lines, at) {
+    const NUM = '[0-9\uff10-\uff19一二三四五六七八九十百千万]+';
+    const heading = new RegExp('^第' + NUM + '(?:の' + NUM + ')?(?:編|章|節|款|目)');
+    const textAt = (i) => cleanLeadingIconsAndDecorations(lines[i].textContent || '').trim();
+    if (!heading.test(textAt(at))) return false;
+    for (let i = at + 1; i < lines.length && i <= at + TOC_LOOKAHEAD; i++) {
+      const t = textAt(i);
+      if (!t) continue;
+      if (!heading.test(t)) return false;
+      if (new RegExp('^[^\\n]{0,80}[（(]\\s*第' + NUM + '条').test(t)) return true;
+    }
     return false;
   }
 
@@ -188,6 +216,7 @@ window.egovExt = window.egovExt || {};
     const lines = Array.from(lawBody.querySelectorAll('div[id^="l"], div[id^="h:"], p, div'));
     const seenElements = new Set();
     const seenChapterKeys = new Set();
+    const headingPath = new Map(); // いま読んでいる編・章・節…（単位 → 番号）
 
     // 例規冒頭の「目次」ブロック内にいるかどうかのフラグ。
     // 目次ブロックは章立ての一覧（「第1章　総則(第1条・第2条)」等）を並べるため、
@@ -200,7 +229,7 @@ window.egovExt = window.egovExt || {};
       if (seenElements.has(el)) continue;
 
       // 自作UIやスクロール要素は除外
-      if (el.closest('.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section')) {
+      if (el.closest(`.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section, ${ext.SITE_NAV_SELECTOR}`)) {
         continue;
       }
 
@@ -223,7 +252,7 @@ window.egovExt = window.egovExt || {};
         continue;
       }
       if (inTOCBlock) {
-        if (isTOCListingLine(text)) {
+        if (isTOCListingLine(text) || isChapterInsideTOC(lines, i)) {
           seenElements.add(el);
           continue;
         }
@@ -254,7 +283,11 @@ window.egovExt = window.egovExt || {};
 
         // 入れ子の親要素（div > div[id^="l"] > div > p）が同じ見出しを重複検出するため、
         // 見出しキーで一意化する（条見出しが articleMap で一意化されているのと同じ考え方）。
-        const chapKey = chapUnit + '/' + numStr + '/' + branchStr;
+        // 「第１節」は章ごとにあるので、上の編・章もキーに入れる
+        const level = HEADING_UNITS.indexOf(chapUnit);
+        HEADING_UNITS.slice(level).forEach(u => headingPath.delete(u));
+        headingPath.set(chapUnit, numStr + branchStr);
+        const chapKey = HEADING_UNITS.filter(u => headingPath.has(u)).map(u => u + headingPath.get(u)).join('/');
         if (!seenChapterKeys.has(chapKey)) {
           seenChapterKeys.add(chapKey);
           ext.jumpState.tocItems.push({
