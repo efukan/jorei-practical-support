@@ -214,7 +214,7 @@ window.egovExt = window.egovExt || {};
       // 本文の1行目「○◯◯条例」（g-reiki・d1-law のどちらの形式もこの行から始まる）
       if (!title && ext.getLawBody) {
         const body = ext.getLawBody();
-        const firstLine = body ? body.querySelector('div[id^="l"], div[id^="h:"]') : null;
+        const firstLine = ext.getFirstLawLine(body);
         const firstText = firstLine ? firstLine.textContent.trim() : '';
         if (/^○/.test(firstText) && firstText.length <= 120) {
           title = firstText.replace(/^○[\s\u3000]*/, '').trim();
@@ -735,11 +735,17 @@ window.egovExt = window.egovExt || {};
       if (!ParserClass) return null;
       const parser = new ParserClass();
       const doc = parser.parseFromString(contentHtml, 'text/html');
+      // 条の見出しの一覧（`<nav>` の「第1条　趣旨」）を条文と取り違えない
+      doc.querySelectorAll(ext.SITE_NAV_SELECTOR).forEach(nav => nav.remove());
 
       // 末端ブロック要素（子に p, div, li を持たない要素）のみを収集（親divの textContent を一括評価すると見出しと本文が連結して判定が壊れるため）
       let rawCandidates = Array.from(doc.querySelectorAll('div[id^="l"], div[id^="h:"], p, li'));
       if (rawCandidates.length === 0) {
         rawCandidates = Array.from(doc.querySelectorAll('#primaryInner2 > div, #primary > div, #content_area div, body div'));
+      }
+      // 行の id がどちらの形でもない本文（`<div id="at1cl1">`）に、`<p>` や `<li>` が少しだけ混じるとき
+      if (!doc.querySelector(ext.LAW_LINE_SELECTOR) && doc.querySelector('[id="name"], #honbun')) {
+        rawCandidates = Array.from(doc.querySelectorAll('body div, body p, body li'));
       }
       let candidates = rawCandidates.filter(el => !el.querySelector('p, div, li') && el.textContent.trim().length > 0);
       if (candidates.length === 0) {

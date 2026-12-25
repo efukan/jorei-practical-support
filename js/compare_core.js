@@ -149,6 +149,8 @@ window.egovExt = window.egovExt || {};
    * @param {Element} container
    */
   function removeSiteWidgets(container) {
+    // 条の見出しの一覧（`<nav>` の「第1条　趣旨」）は条文ではない
+    if (ext.SITE_NAV_SELECTOR) container.querySelectorAll(ext.SITE_NAV_SELECTOR).forEach(nav => nav.remove());
     container.querySelectorAll('span[id^="dbase_tag_list"]').forEach(span => {
       const holder = span.parentElement;
       if (holder && holder !== container && holder.tagName === 'DIV' && !/^[hl]/.test(holder.id || '')) holder.remove();

@@ -85,6 +85,8 @@ window.egovExt = window.egovExt || {};
    * @returns {HTMLElement|null}
    */
   function anchorLineOf(tgt) {
+    // 別表・様式は見出しの行。見出しが独立した行でない形式（中身ごと1つの器）では、印を置く所が無いので付けない
+    if (tgt.appendix) return tgt.appendix.rows[0].box ? null : tgt.appendix.headEl;
     let rows;
     if (tgt.item) rows = tgt.item.rows;
     else if (tgt.para) rows = tgt.para.rows;
@@ -515,6 +517,24 @@ window.egovExt = window.egovExt || {};
     return btn;
   }
 
+  /**
+   * 行の1行目の字が、行の要素の左端より左へはみ出す幅（em）。
+   * 「margin-left:1em; text-indent:-1em」のぶら下げでは、1行目が要素の左端より1字左から始まる。
+   * 印は要素の左端の外に置くので、そのままだと「(1)」等の番号に重なる
+   * @param {HTMLElement} line
+   * @returns {number}
+   */
+  function overhangOf(line) {
+    try {
+      const style = window.getComputedStyle(line);
+      const size = parseFloat(style.fontSize) || 16;
+      const over = -(parseFloat(style.textIndent) || 0) - (parseFloat(style.paddingLeft) || 0);
+      return over > 0.5 ? Math.round((over / size) * 100) / 100 : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
   let keySeq = 0;
 
   /**
@@ -522,13 +542,21 @@ window.egovExt = window.egovExt || {};
    * @param {Map<HTMLElement, Array<Object>>} index
    */
   function applyButtons(index) {
+    // 書き込みと交互に読むと、そのたびにスタイルを計算し直すので、先にまとめて読む
+    const overhangs = new Map();
+    index.forEach((entries, line) => {
+      if (line.isConnected && entries.length > 0) overhangs.set(line, overhangOf(line));
+    });
     index.forEach((entries, line) => {
       if (!line.isConnected || entries.length === 0) return;
       const info = ext.structureInfoFor ? ext.structureInfoFor(line) : null;
       // 印を付けた行が条の頭なら条、項の頭なら項、号なら号の名前（参照先の単位と同じ）
       // 条の頭の行の印は、条全体への参照と第１項への参照をまとめて数える（同じ行を指すため）
       let label = '';
-      if (info && ext.structureLabel) {
+      const appendix = !info && ext.appendixOf ? ext.appendixOf(line) : null;
+      if (appendix) {
+        label = appendix.label;
+      } else if (info && ext.structureLabel) {
         if (info.item) {
           label = sourceLabelOf(info);
         } else if (info.para && info.para.num > 1) {
@@ -541,6 +569,8 @@ window.egovExt = window.egovExt || {};
       const btn = createButton(entries.length, label);
       btn.dataset.egovBackrefKey = String(++keySeq);
       entriesByButton.set(btn, entries);
+      const overhang = overhangs.get(line) || 0;
+      if (overhang > 0) btn.style.marginRight = `calc(${overhang}em + 4px)`;
       line.classList.add(HOST_CLASS);
       line.appendChild(btn);
     });

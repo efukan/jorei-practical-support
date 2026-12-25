@@ -64,7 +64,7 @@ window.egovExt = window.egovExt || {};
 
   /** 本文コンテナの最初の行（条例DBの行の器）。 */
   function firstLawLine(container) {
-    return container ? container.querySelector('div[id^="l"], div[id^="h:"]') : null;
+    return ext.getFirstLawLine(container);
   }
 
   /**

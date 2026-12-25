@@ -198,6 +198,35 @@ div[id^="h:"],
   padding-bottom: 4px !important;
 }
 
+/* 別表・様式の吹き出し。様式は画像で入っていることが多いので、吹き出しの幅に収める */
+.egov-ext-local-ref-body img {
+  max-width: 100% !important;
+  height: auto !important;
+  background: #fff;
+}
+/* サイトの表の罫線は本文の器にだけ掛かっているので、吹き出しの中でも列の境目が分かるようにする */
+.egov-ext-local-ref-body table {
+  border-collapse: collapse;
+  max-width: 100%;
+}
+.egov-ext-local-ref-body td,
+.egov-ext-local-ref-body th {
+  padding: 2px 6px;
+  border: 1px solid #d5d9de;
+  vertical-align: top;
+}
+/* 列の幅を決めるためだけの空の行 */
+.egov-ext-local-ref-body thead td:empty {
+  padding: 0;
+  border: none;
+}
+.egov-ext-local-ref-note {
+  padding-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.85;
+}
+
 /* Forces titles and first paragraphs to render as inline text rather than blocks */
 .egov-ext-tooltip .egov-ext-inline {
   display: inline !important;

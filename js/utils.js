@@ -1411,8 +1411,57 @@ window.egovExt = window.egovExt || {};
       return anyPatternAEl.parentElement || document.body;
     }
 
+    // 4. 行の id がどちらの形でもない例規（`<div id="at1cl1">`、id の無い `<p>` だけの本文等）。
+    //    本文の器の中に、題名の行か「第N条」で始まる行があるときだけ本文とみなす（描き終わる前は null のまま）
+    const content = reikiDetail ? reikiDetail.querySelector('#content') : null;
+    if (content && !isInsideSearchResult(content) && looksLikeLawText(content)) return content;
+
     return null;
   };
+
+  /** 行の id で見分けられない本文を探すとき、頭から何行まで見るか */
+  const LAW_TEXT_PROBE_LIMIT = 60;
+
+  function looksLikeLawText(content) {
+    if (content.querySelector('[id="name"], #honbun')) return true;
+    const blocks = content.querySelectorAll('div, p');
+    let probed = 0;
+    for (const el of blocks) {
+      if (el.firstElementChild && el.querySelector('div, p, table')) continue;
+      const text = (el.textContent || '').trim();
+      if (!text) continue;
+      if (/^○\S/.test(text) || /^第[0-9０-９一二三四五六七八九十]+条[\s　]/.test(text)) return true;
+      if (++probed >= LAW_TEXT_PROBE_LIMIT) break;
+    }
+    return false;
+  }
+
+  /**
+   * 本文の行の要素を文書順に返す。行の id（LAW_LINE_SELECTOR）の無い形式では、末端ブロックを行とする。
+   * @param {HTMLElement} container
+   * @returns {HTMLElement[]}
+   */
+  ext.getLawLines = function(container) {
+    if (!container) return [];
+    const lines = Array.from(ext.deepQuerySelectorAll(container, ext.LAW_LINE_SELECTOR));
+    if (lines.length > 0) return lines;
+    return ext.collectLeafBlocks(container, { excludedSelector: '.egov-ext-popup, #egov-ext-return, .egov-ext-definition-sidebar, #egov-ext-toc-section, #egov-ext-jump-container' })
+      .filter(el => (el.textContent || '').trim());
+  };
+
+  /** 本文の最初の行（1行だけ要るときは getLawLines より軽い） */
+  ext.getFirstLawLine = function(container) {
+    if (!container) return null;
+    return container.querySelector(ext.LAW_LINE_SELECTOR) ||
+      container.querySelector('[id="name"], #honbun') ||
+      Array.from(container.querySelectorAll('p, div')).find(el => !el.querySelector('p, div, table') && (el.textContent || '').trim()) || null;
+  };
+
+  /**
+   * 本文の中の、条の見出しの一覧（`<nav>` の「第1条　趣旨」等）。本文の行ではないので読まない。
+   * d1-law 形式のダウンロードのアイコン（nav.material-icons）は、行の中の要素なので含めない
+   */
+  ext.SITE_NAV_SELECTOR = 'nav:not(.material-icons)';
 
   /**
    * 現在の条例表示HTMLのレイアウトパターン（パターンA または パターンB）を検出する関数
@@ -1528,7 +1577,7 @@ window.egovExt = window.egovExt || {};
       }
 
       // 部分適用（ポップアップ内など）でない場合、目次・サイドバー内の要素を除外
-      if (!isPartialTarget && ext.deepClosest(el, '.sidebar, #sidebar, .toc')) {
+      if (!isPartialTarget && ext.deepClosest(el, `.sidebar, #sidebar, .toc, ${ext.SITE_NAV_SELECTOR}`)) {
         return false;
       }
 
@@ -1567,7 +1616,7 @@ window.egovExt = window.egovExt || {};
 
   function collectLeafBlocksFast(container, candidateSelector, excludedSelector, isPartialTarget, titlebar, containerInPopup) {
     const uiSelector = '.egov-ext-header-container' + (containerInPopup ? '' : ', .egov-ext-popup');
-    const sidebarSelector = '.sidebar, #sidebar, .toc';
+    const sidebarSelector = `.sidebar, #sidebar, .toc, ${ext.SITE_NAV_SELECTOR}`;
 
     // 本文の器より上（器自身を含む）の判定は、器で1回だけ closest() で取る
     let rootFlags = 0;

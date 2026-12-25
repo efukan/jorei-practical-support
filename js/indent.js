@@ -255,7 +255,7 @@
     }
 
     const container = targetContainer || ext.getLawBody() || document.body;
-    const allLines = ext.deepQuerySelectorAll(container, 'div[id^="l"], div[id^="h:"]');
+    const allLines = ext.getLawLines(container);
 
     // 事前チェック：いずれかの行要素にすでにぶら下げインデントが適用されているか
     // （先頭数行〜15行をサンプリング検証することで、全行への重い getComputedStyle 呼び出しを回避）

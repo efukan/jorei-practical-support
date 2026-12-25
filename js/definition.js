@@ -517,7 +517,7 @@ window.egovExt = window.egovExt || {};
     if (!container) return '';
 
     // フラットな出現順で要素リストを取得し、兄弟のネストによる途切れを回避
-    const allLines = Array.from(ext.deepQuerySelectorAll(container, 'div[id^="l"], div[id^="h:"]'));
+    const allLines = ext.getLawLines(container);
     const targetBlock = element.closest('div[id^="l"], div[id^="h:hL"]') || element;
     const targetIdx = allLines.indexOf(targetBlock);
     
@@ -766,6 +766,8 @@ window.egovExt = window.egovExt || {};
     const savedMap = ext.definitionMap;
     const savedIndex = ext.localRefState.index;
     try {
+      // 条の見出しの一覧（`<nav>`）は本文ではない（ここの container は取ってきた例規を読んだ写し）
+      container.querySelectorAll(ext.SITE_NAV_SELECTOR).forEach(nav => nav.remove());
       const lines = ext.collectLeafBlocks(container, { excludedSelector: DEFINITION_UI_EXCLUDE, isPartialTarget: true });
       ext.definitionMap = result;
       ext.localRefState.index = ext._localRefInternals.buildIndex(lines);
@@ -1333,7 +1335,7 @@ window.egovExt = window.egovExt || {};
       if (parentSection) body.appendChild(parentSection);
       
       const container = ext.getLawBody();
-      const allLines = container ? Array.from(ext.deepQuerySelectorAll(container, 'div[id^="l"], div[id^="h:"]')) : [];
+      const allLines = ext.getLawLines(container);
       const lineIndexMap = new Map();
       allLines.forEach((el, i) => lineIndexMap.set(el, i));
 

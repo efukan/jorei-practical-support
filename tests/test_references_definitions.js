@@ -1782,6 +1782,243 @@ async function main() {
     assert.strictEqual(calls.length, again, '同じ番号は覚えたものを使う');
   });
 
+  /* ---------------- 参照の受け先・別表と様式・「第１」形式・行の id の無い本文 ---------------- */
+
+  /** 印の「文言→参照先」の並び */
+  const targetsOf = (doc, sel = '.egov-ext-local-ref') => Array.from(doc.querySelectorAll(sel))
+    .filter(e => !e.closest('.egov-ext-popup'))
+    .map(e => `${e.textContent}→${e.dataset.egovLocalTarget}`);
+  const textLines = (lines) => lines.map((t, i) => `<div id="h:k${i}">${t}</div>`).join('');
+
+  await runTest('例規内参照: 「同条」「同項」「同号」は、条・項・号を最後に名指しした参照を受ける', async () => {
+    const { doc } = await setupPage(textLines([
+      '○テスト条例',
+      '第１条　市長は、次に掲げる者を認定する。',
+      '(１)　住所を有する者',
+      '(２)　勤務する者',
+      '２　前項の認定は、申請による。',
+      '第２条　前条第１項第２号に該当する者は、同号の証明を添える。',
+      '第３条　証明は、書面による。',
+      '２　第１条の規定は、前項の書面について準用する。この場合において、同条第２項の申請は要しない。',
+      '第４条　第１条第１項（第２項の規定による場合を含む。）の認定は、同項の者に通知する。'
+    ]));
+    const t = targetsOf(doc);
+    assert(t.includes('同号→m/1|1|2'), t.join(' / '));
+    assert(t.includes('同条第２項→m/1|2|'), '間の「前項」の条ではなく、名指しした第１条を受ける: ' + t.join(' / '));
+    assert(t.includes('同項→m/1|1|'), '括弧の中の第２項を受けている: ' + t.join(' / '));
+  });
+
+  await runTest('例規内参照: この条例（以下「新条例」という。）第２条、かなの接続詞、「第１号ただし書き」', async () => {
+    const { doc } = await setupPage(textLines([
+      '○テスト条例',
+      '第１条　この条例は、使用料を定める。',
+      '２　使用料は、納付する。',
+      '第２条　第１条第１項または第２項の規定による。',
+      '附　則',
+      '１　この条例（以下「新条例」という。）第２条の規定は、公布の日から適用する。'
+    ]));
+    const t = targetsOf(doc);
+    assert(t.includes('第２項→m/1|2|'), 'かなの「または」で続く第２項は第１条の項: ' + t.join(' / '));
+    assert(t.includes('第２条→m/2||'), t.join(' / '));
+  });
+
+  await runTest('例規内参照: 表の中の並びの番号・様式の番号は、この条の号ではない', async () => {
+    const { doc } = await setupPage(textLines([
+      '○テスト規則',
+      '第１条　次に掲げるとおりとする。',
+      '(１)　一つ目',
+      '(２)　二つ目',
+      '２　前項の表課税課の項第１号の事務及び様式第２号による申請は、課長が行う。',
+      '３　別表第９第１項の額は、市長が定める。'
+    ]));
+    const t = targetsOf(doc);
+    assert.deepStrictEqual(t.filter(x => !x.startsWith('前項')), [], t.join(' / '));
+  });
+
+  await runTest('例規内参照: 同じ番号の条が2つある例規では、後ろの条の「前項」は後ろの条の項を指す', async () => {
+    const { doc, ext } = await setupPage(textLines([
+      '○テスト規則', '第１条　一つ目の規則。', '２　前項の一つ目。',
+      '第１条　二つ目の規則。', '２　前項の二つ目。'
+    ]));
+    const refs = Array.from(doc.querySelectorAll('.egov-ext-local-ref'));
+    assert.strictEqual(refs.length, 2);
+    assert(ext.buildLocalRefPreview(refs[1]).textContent.includes('二つ目の規則'));
+    assert(!ext.buildLocalRefPreview(refs[1]).textContent.includes('一つ目の規則'));
+  });
+
+  const APPENDIX_DOC = textLines([
+    '○テスト手数料条例施行規則',
+    '第１条　手数料は、別表第１及び別表第２の２に定める額とする。',
+    '第２条　申請は、様式第１号により行う。ただし、法別表第１及び条例別表第２の場合は、第３号様式による。',
+    '２　規則で定める場合は、別記第２号様式又は様式第４号による。別表第１の２の項の額は、減額する。',
+    '附　則',
+    'この規則は、公布の日から施行する。'
+  ]) + `
+    <div id="h:a1">別表第１（第１条関係）</div>
+    <div id="h:a2"><table><tbody><tr><td>証明</td><td>300円</td></tr></tbody></table></div>
+    <div id="h:a3">別表第２の２（第１条関係）</div>
+    <div id="h:a4"><table><tbody>${Array.from({ length: 60 }, (_, i) => `<tr><td>行${i + 1}</td></tr>`).join('')}</tbody></table></div>
+    <div id="h:a5"><a href="/resource/c2607/000000/contents/f1.rtf"><nav class="material-icons">file_download</nav></a><b>様式第１号</b>（第２条関係） </div>
+    <div id="h:a6"><img src="/resource/c2607/000000/contents/f1-0.gif"></div>
+    <div id="h:a7">別記第２号様式（第２条関係）</div>
+    <div id="h:a8"><img src="/resource/c2607/000000/contents/f2-0.gif"></div>
+    <div id="h:a9">第３号様式（第２条関係）</div>`;
+
+  await runTest('別表・様式: 見出しのある別表・様式への参照に印を付け、ほかの法令・例規のものには付けない', async () => {
+    const { doc } = await setupPage(APPENDIX_DOC);
+    const t = targetsOf(doc).filter(x => /→x\//.test(x));
+    assert.deepStrictEqual(t, [
+      '別表第１→x/別表/1', '別表第２の２→x/別表/2-2', '様式第１号→x/様式/1', '第３号様式→x/様式/3',
+      '別記第２号様式→x/様式/2', '別表第１→x/別表/1'
+    ], t.join(' / '));
+  });
+
+  await runTest('別表・様式: 吹き出しに表・様式の画像・ファイルへのリンクを出し、長い表は途中までにする', async () => {
+    const { doc, ext } = await setupPage(APPENDIX_DOC);
+    const by = (id) => Array.from(doc.querySelectorAll('.egov-ext-local-ref')).find(e => e.dataset.egovLocalTarget === id);
+    const table = ext.buildLocalRefPreview(by('x/別表/1'));
+    assert(/別表第１.*第１条関係/.test(table.querySelector('.egov-ext-reference-title').textContent));
+    assert(table.querySelector('.egov-ext-local-ref-body table').textContent.includes('証明'));
+    const long = ext.buildLocalRefPreview(by('x/別表/2-2'));
+    assert.strictEqual(long.querySelectorAll('tr').length, 40);
+    assert(long.querySelector('.egov-ext-local-ref-note').textContent.includes('途中まで'));
+    assert.strictEqual(doc.querySelectorAll('[id="h:a4"] tr').length, 60, '本文の表を削っている');
+    const form = ext.buildLocalRefPreview(by('x/様式/1'));
+    assert.strictEqual(form.querySelectorAll('img').length, 1, '次の様式の画像まで出している');
+    assert(form.querySelector('a[href$="f1.rtf"]'), '様式のファイルへのリンクが無い');
+    assert(!form.textContent.includes('file_download'));
+    assert(ext.buildLocalRefPreview(by('x/様式/3')).textContent.includes('見出しだけ'));
+  });
+
+  await runTest('別表・様式: 同じ名前の別表が離れて2つあるときは、どちらか決まらないので印を付けない', async () => {
+    const { doc } = await setupPage(textLines([
+      '○テスト条例', '第１条　額は、別表のとおりとする。', '附　則', 'この条例は、公布の日から施行する。', '別表（第１条関係）', '一つ目',
+      '附　則（令和３年条例第１号）', 'この条例は、公布の日から施行する。', '別表（附則関係）', '二つ目'
+    ]));
+    assert.deepStrictEqual(targetsOf(doc).filter(x => /→x\//.test(x)), []);
+  });
+
+  await runTest('別表・様式: 参照元の逆引きは、別表の見出しの行にも印を出す', async () => {
+    const { doc, ext } = await setupPage(APPENDIX_DOC);
+    const index = ext._backrefInternals.buildBackrefIndex(ext.getLawBody());
+    const entries = index.get(doc.getElementById('h:a1'));
+    assert(entries, '別表第１の見出しに参照元が無い');
+    assert.deepStrictEqual(Array.from(entries, e => e.label), ['第１条', '第２条第２項']);
+  });
+
+  await runTest('「第１　…」形式の要綱: 条として組み、「第２第２項」「第１及び第２」「第３の１」を引く', async () => {
+    const { doc, ext } = await setupPage(textLines([
+      '○テスト認定基準',
+      '第１　この基準は、認定の基準を定める。',
+      '第２　認定は、申請による。',
+      '２　前項の申請は、書面で行う。',
+      '第３　手続',
+      '１　第２第２項の書面は、市長に提出する。',
+      '第４　第１及び第２の規定は、措置基準第３第１項及び第５条の場合に準用する。',
+      '第５　第３の１に規定する書面は、第１に規定する基準による。まず第１に、第３者の確認を要する。'
+    ]));
+    assert.strictEqual(ext.localRefState.index.bare, true);
+    const t = targetsOf(doc);
+    assert.deepStrictEqual(t, ['前項→m/2|1|', '第２第２項→m/2|2|', '第１→m/1||', '第２→m/2||', '第３の１→m/3|1|', '第１→m/1||'], t.join(' / '));
+  });
+
+  await runTest('「第１　…」形式: 章ごとに「第１」へ戻る指針・「第N条」のある例規は、条として組まない', async () => {
+    const a = await setupPage(textLines(['○テスト指針', '第１　趣旨', '第２　基準', '第１　手続', '第２　第１の規定による。']));
+    assert.deepStrictEqual(targetsOf(a.doc), []);
+    const b = await setupPage(textLines(['○テスト規則', '第１条　趣旨は、第２のとおりとする。', '第２条　第１の基準による。']));
+    assert.strictEqual(b.ext.localRefState.index.bare, false);
+    assert.deepStrictEqual(targetsOf(b.doc), []);
+  });
+
+  const NO_LINE_ID = `<div><div><div></div></div></div><div>
+    <nav><div>テスト規則</div><ul><li><a href="#at1">第1条 趣旨</a></li><li><a href="#at2">第2条 委託</a></li></ul></nav>
+    <div><div><div id="name">○テスト規則</div></div>
+    <div id="at1"><div>(趣旨)</div></div><div><div id="at1cl1">第1条　この規則は、必要な事項を定める。</div></div>
+    <div id="at2"><div>(委託)</div></div><div><div id="at2cl1">第2条　前条の事項は、様式第1号により委託する。</div></div>
+    <div>[<a href="#at1">第1条</a>] [<a href="#by1">様式第1号</a>]</div>
+    <div><div id="at2cl2">2　前項の委託は、第1条による。</div></div>
+    <div><div id="ms">附　則</div></div><div><div id="mscl1">この規則は、公布の日から施行する。</div></div>
+    <div><div><div id="by1">様式第1号(第2条関係)<div><div><div>委託書</div></div><div><a href="/resource/x/by1.docx"></a></div></div></div></div></div>
+    </div></div>`;
+
+  await runTest('行の id がどちらの形でもない本文: 器を見つけ、見出しの一覧（nav）を読まずに条・参照・様式を引く', async () => {
+    const { doc, ext } = await setupPage(NO_LINE_ID);
+    assert.strictEqual(ext.getLawBody(), doc.getElementById('content'));
+    assert.strictEqual(ext.localRefState.index.realms.get('m').length, 2);
+    const t = targetsOf(doc);
+    assert.deepStrictEqual(t, ['前条→m/1||', '様式第１号→x/様式/1', '前項→m/2|1|', '第１条→m/1||'], t.join(' / '));
+    const prev = ext.buildLocalRefPreview(Array.from(doc.querySelectorAll('.egov-ext-local-ref')).find(e => e.textContent === '前項'));
+    assert(!prev.textContent.includes('['), '参照先を並べた行（注記）が吹き出しに出ている');
+    const form = ext.buildLocalRefPreview(Array.from(doc.querySelectorAll('.egov-ext-local-ref')).find(e => /様式/.test(e.textContent)));
+    assert(form.textContent.includes('委託書') && form.querySelector('a[href$="by1.docx"]'));
+    ext.scanArticlesAndTOC();
+    assert.strictEqual(ext.jumpState.articles.length, 2, 'nav の見出しを条として数えている');
+    assert(!ext.jumpState.articles[0].element.closest('nav'));
+  });
+
+  await runTest('行の id がどちらの形でもない本文: 描き終わる前・検索結果では本文とみなさない', async () => {
+    const page = (html) => new JSDOM(html, { url: 'https://jorei.slis.doshisha.ac.jp/reiki/c2607-000000-00000000', runScripts: 'outside-only' }).window;
+    const load = (w) => {
+      w.chrome = { storage: { sync: { get: async () => ({}), set: async () => {} } }, runtime: { onMessage: { addListener() {} } } };
+      w.eval(fs.readFileSync(path.join(ROOT, 'js/utils.js'), 'utf8'));
+      return w.egovExt;
+    };
+    assert.strictEqual(load(page('<div class="reiki-detail"><div id="content"><div>読み込み中</div></div></div>')).getLawBody(), null);
+    assert.strictEqual(load(page('<div class="search"><div id="content"><p>○テスト条例</p></div></div>')).getLawBody(), null);
+  });
+
+  await runTest('行の id がどちらの形でもない本文: ページを開いたときと同じ流れで動き、全体オフで本文が元に戻る', async () => {
+    const f = await setupFullPage(NO_LINE_ID);
+    assert(f.doc.querySelectorAll('.egov-ext-local-ref').length >= 4);
+    assert(f.doc.querySelector('.egov-ext-backref-btn'), '参照元の印が無い');
+    await f.send({ global: false });
+    const norm = (s) => s.replace(/\s+/g, ' ');
+    const plain = f.doc.createElement('div');
+    plain.innerHTML = NO_LINE_ID;
+    assert.strictEqual(norm(f.doc.getElementById('content').textContent), norm(plain.textContent));
+    assert.strictEqual(f.doc.querySelectorAll('#content .egov-ext-local-ref, #content .egov-ext-backref-btn').length, 0);
+  });
+
+  await runTest('例規内参照: 語に付いた括弧の直後の「同項」・次の括弧の頭の「同条」は、括弧の中の参照を受ける', async () => {
+    const { doc } = await setupPage(textLines([
+      '○テスト条例', '第１条　一つ目。', '２　一つ目の二。', '第２条　二つ目。', '第３条　三つ目。',
+      '第４条　第２条の規定は、市民税（第１条第２項の規定により徴収するものを除く。）を同項の規定により徴収する場合に準用する。',
+      '第５条　第２条に規定するたばこ（第３条の規定によるものを除く。）と併せて用いるたばこ（同条の規定によるものに限る。）とする。',
+      '第６条　市民税（第１条第２項の規定によるものを除く。）及び第２条に規定する額（同条の額をいう。）とする。'
+    ]));
+    const t = targetsOf(doc);
+    assert(t.includes('同項→m/1|2|'), t.join(' / '));
+    assert.deepStrictEqual(t.filter(x => x.startsWith('同条')), ['同条→m/3||', '同条→m/2||'], t.join(' / '));
+  });
+
+  await runTest('構造索引: 条文の後ろの改正注記「(平15条例11・一部改正)」を、次の条の見出しにしない', async () => {
+    const { doc, ext } = await setupPage(textLines([
+      '○テスト条例', '(目的)', '第１条　目的を定める。', '(平15条例11・追加、令3規則2・旧第3条繰上)',
+      '(定義)', '第２条　用語を定める。', '(平一三条例二・全改)', '第３条　第１条の目的による。'
+    ]));
+    const arts = ext.localRefState.index.realms.get('m');
+    assert.deepStrictEqual(Array.from(arts, a => a.caption), ['(目的)', '(定義)', '']);
+    const prev = ext.buildLocalRefPreview(Array.from(doc.querySelectorAll('.egov-ext-local-ref')).find(e => e.textContent === '第１条'));
+    assert(!/追加|繰上/.test(prev.textContent), '改正注記が吹き出しに出ている');
+    const box = doc.createElement('div');
+    box.innerHTML = textLines(['第１条　目的を定める。', '(平15条例11・追加)', '(定義)', '第２条　用語を定める。']);
+    const read = ext.compare.readArticles(box);
+    assert.strictEqual(read[1].caption, '(定義)');
+    assert(!read[0].text.includes('追加'), '改正注記が比べる条文に入っている');
+  });
+
+  await runTest('参照元の印は、ぶら下げで1行目が左へはみ出す行では、その分だけ左へ置く', async () => {
+    const { doc, ext } = await setupPage(textLines([
+      '○テスト条例', '第１条　次による。', '<p style="font-size:16px;margin-left:16px;text-indent:-16px;">２　二つ目。</p>',
+      '第２条　第１条第２項の規定による。'
+    ]), { indentCorrection: false });
+    ext.enableBackrefs();
+    for (let i = 0; i < 100 && !doc.querySelector('.egov-ext-backref-btn'); i++) await new Promise(r => setTimeout(r, 5));
+    const btn = doc.querySelector('p .egov-ext-backref-btn');
+    assert(btn, '印が無い');
+    assert(btn.style.marginRight.includes('1em'), btn.outerHTML);
+  });
+
   console.log(`\n======================================================`);
   console.log(`当該例規内参照・定義語 回帰テスト完了: ${passedTests}/${totalTests} PASS (100%)`);
   console.log(`======================================================\n`);
