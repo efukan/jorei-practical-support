@@ -13,6 +13,7 @@ Chrome ウェブストアの掲載ページに載せる動画の作り方（2026
 | `compose.mjs` | 組む道具。`compose.html` を Chrome で 1 コマずつ撮り、音を合成して ffmpeg でつなぐ。`FRAMES=120,600` で、そのコマだけ PNG で撮る（確かめ用） |
 | `spec-video.json` | 組み方（場面の文言・色・一字、状態の出る時刻、カーソルの動き、押す時刻、語の枠、カメラ、締めの画面） |
 | `motion.py` | 動きの量を測る（場面ごとの、止まっているコマの割合・0.5 秒以上止まる区間・動きの山の数）。`python3 -I motion.py out/jorei-himotoki-promo.mp4 out/tl-jorei-himotoki-promo.js` |
+| `thumb.html`・`thumb.mjs` | YouTube のサムネイル（`thumbnail.jpg`。1280×720）を作る。小さいので出来も git に入れる |
 | `explore.mjs` | 下見（例規を開いて画面写真と式の結果を出す。`EXT://compare.html?ids=…` で拡張のページも）。場面の選び方を決めるときだけ使う |
 | `lib.mjs` | Chrome を起こして DevTools Protocol でつなぐ・拡張を写す |
 
@@ -29,6 +30,13 @@ Chrome ウェブストアの掲載ページに載せる動画の作り方（2026
 cd promo/video
 node rec.mjs                 # out/rec/{tidy,law,deleg,backref,compare}/NN.png と .json（数分）
 node compose.mjs             # out/jorei-himotoki-promo.mp4
+```
+
+サムネイルは、字を大きく置くので専用の場面（`thumb`）を 4 倍で撮ってから作る（`out/rec-thumb` に撮るので、動画の素材は上書きしない。書体は `compose.mjs` が写した `out/fonts` を使う）：
+
+```bash
+DPR=4 REC=rec-thumb node rec.mjs thumb
+node thumb.mjs               # thumbnail.jpg
 ```
 
 出来（2026-12-08 に測った値）：**42.4 秒・1920×1080・60fps・H.264 High・AAC 192kbps・映像と音で 4.8Mbps・25.2MB**。止まっているコマは全体の 79%（`motion.py`）、吹き出しが出てから止まる時間は 3.2〜5.3 秒
@@ -107,5 +115,5 @@ Chrome ウェブストア：<ストアの URL>
 | 収益化 | しない | 音楽は自作 |
 | カテゴリ | 科学と技術 | |
 | タグ | 条例Webアーカイブひもとき, 条例Webアーカイブデータベース, Chrome拡張機能, 条例, 例規, 条文, 委任, 比較表, 自治体 | |
-| サムネイル | 自動の候補から最初のコマ（見出し「画面はそのままで、読みやすく」が最初のコマから出ている） | |
+| サムネイル | `thumbnail.jpg`（2026-12-31 に作成。公開時は自動の候補の最初のコマ） | e-Gov法令ひもときの動画のサムネイルと同じ組み方：製品名（いちばん大きく）・一言「条例を、その場で読み解く」・大きく寄った本物の画面だけを置き、飾りを足さない。画面は美郷町の空家等対策条例 第4条の「所有者等」の定義が開いたところ（動画の富山市屋外広告物条例は、吹き出しが縦に長く枠の中で切れる） |
 | 字幕 | なし | 動画の中の字は画面に焼いてある。話す声は無い |

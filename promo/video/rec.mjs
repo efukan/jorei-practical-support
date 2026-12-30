@@ -5,6 +5,8 @@
 // カメラの寄り引きとカーソルの移動（compose.html が描く）。静止画なら 2 倍の解像度で撮れ、寄っても字がにじまない。
 // **画面の中身はすべて本物の拡張が条例Webアーカイブのページに出したもの**（作り物の画面は使わない）
 //
+// サムネイル（thumb.mjs）用：DPR=4 REC=rec-thumb node rec.mjs thumb （字を大きく置くので 4 倍で撮る）
+//
 // 画面は 1360×800（CSS px）を 2 倍で撮る。1240 px 以上でヘッダーの切り替えボタンが全部（参照元も）並ぶ
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -12,12 +14,13 @@ import { fileURLToPath } from 'node:url';
 import { launch, sleep, copyExtension } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const VW = 1360, VH = 800, DPR = 2;
+export const VW = 1360, VH = 800, DPR = Number(process.env.DPR ?? 2);
 const ALL = ['tidy', 'law', 'deleg', 'backref', 'compare'];
 const want = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
 const BASE = 'https://jorei.slis.doshisha.ac.jp/reiki/';
 const TOYAMA = 'c2607-162019-55743715';   // 富山市屋外広告物条例（ストアのスクリーンショットと同じ題材）
+const MISATO = 'c2607-454311-00486112';   // 美郷町空家等対策の推進及び空家等の活用の促進に関する条例（サムネイル）
 const COMPARE_IDS = ['c2607-442038-15342714', 'c2607-442119-13220483', 'c2607-442071-97767380'];   // 中津市・宇佐市・津久見市の空家等対策条例
 
 const EXT = copyExtension(`${HERE}/out/ext`);
@@ -144,7 +147,8 @@ const popupHead = `(() => { const t = [...document.querySelectorAll('.egov-ext-p
   const b = h.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`;
 
 // ------------------------------------------------------------------
-const OUT = `${HERE}/out/rec`;
+const REC = process.env.REC ?? 'rec';   // 置き場所（out/ の中の名前）。サムネイル用に撮るときに替えて、動画の素材を上書きしない
+const OUT = `${HERE}/out/${REC}`;
 async function scene(key, fn) {
   const dir = `${OUT}/${key}`;
   rmSync(dir, { recursive: true, force: true });
@@ -155,7 +159,7 @@ async function scene(key, fn) {
   const shot = async (note) => {
     await sleep(700);   // 吹き出しの出入り（透明度の移り）が終わるまで
     const s = await page.send('Page.captureScreenshot', { format: 'png' });
-    const file = `rec/${key}/${String(shots.length).padStart(2, '0')}.png`;
+    const file = `${REC}/${key}/${String(shots.length).padStart(2, '0')}.png`;
     writeFileSync(`${HERE}/out/${file}`, Buffer.from(s.result.data, 'base64'));
     shots.push({ file, cursor: [...cursor], note });
     console.log(`  ${key} ${shots.length - 1}: ${note}（カーソル ${cursor.map(Math.round).join(',')}）`);
@@ -213,6 +217,25 @@ const SCENES = {
     marks.head = await ev(popupHead);
     marks.popup = await ev(boxAll(`[...document.querySelectorAll('.egov-ext-popup.visible')].pop()`));
     await shot('国の法令の条文が出た');
+  },
+  // サムネイル（thumb.html）：美郷町の空家等対策条例 第4条の頭の「所有者等」にマウスを乗せる → 第2条第4号の定義。
+  // 動画の富山市屋外広告物条例は、定義も国の法令も吹き出しが縦に長く、サムネイルの枠では途中で切れる
+  async thumb({ shot, marks }) {
+    await setSettings({ ...DEFAULTS, backref: false });   // 左の余白の「↩3」を出さない（切り出しの縁にかかる）
+    await open(BASE + MISATO);
+    const art = `[...window.egovExt.getLawBody().querySelectorAll('p, div')].find(e => !e.querySelector('p, div') && /^第４条\\s*所有者等は/.test(e.textContent.trim()))`;
+    if (!await ev(`(() => { const el = ${art}; if (!el) return false; window.scrollBy(0, el.getBoundingClientRect().top - 200); return true; })()`)) throw new Error('第4条が見つかりません');
+    await sleep(800);
+    await idle();
+    marks.article = await ev(textRect('第４条'));
+    const r = await ev(box(`[...${art}.querySelectorAll('.egov-definition-word')].find(e => e.textContent === '所有者等')`));
+    if (!r) throw new Error('「所有者等」の印が見つかりません');
+    marks.word = r;
+    await move(r.x + r.w * 0.5, r.y + r.h * 0.6);
+    await waitFor(popupReady, 30000, '定義語の吹き出し');
+    marks.popup = await ev(boxAll(`[...document.querySelectorAll('.egov-ext-popup.visible')].pop()`));
+    await shot('定義が出た');
+    await setSettings(DEFAULTS);
   },
   // 3. 委任先の規則：第14条「許可の基準は、規則で定める。」を押す → 施行規則 第11条
   async deleg({ shot, marks }) {

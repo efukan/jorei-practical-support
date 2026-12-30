@@ -1,0 +1,37 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>YouTube のサムネイル（条例Webアーカイブひもとき）</title>
+<style>
+/* thumb.mjs が撮る（1280×720）。組み方は e-Gov法令ひもときのサムネイル（同じ作者の公開リポジトリの promo/video/thumb.html）と同じ：
+   宣伝動画の色と印のまま、製品名（主役）・一言・本物の画面だけを置く。飾り（札・矢印・傾き）を足さない。
+   条文は、本物の拡張が条例Webアーカイブのページに出したもの（out/rec-thumb）。右下は YouTube が再生時間を重ねるので、読ませる字を置かない */
+@font-face { font-family: 'G'; font-weight: 700; src: url('out/fonts/BIZUDPGothic-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'M'; font-weight: 700; src: url('out/fonts/ShipporiMincho-Bold.woff2') format('woff2'); }
+html, body { margin: 0; }
+#s { position: relative; width: 1280px; height: 720px; overflow: hidden; background: #195872; color: #fff; }
+#dots { position: absolute; inset: 0; background-image: radial-gradient(rgba(255, 255, 255, .11) 1px, transparent 1.4px); background-size: 14px 14px; }
+#gl { position: absolute; right: -30px; top: -90px; font: 700 480px/1 M; color: rgba(255, 255, 255, .07); }
+.br { position: absolute; left: 80px; top: 58px; display: flex; align-items: center; gap: .32em; font: 700 75px/1 G; letter-spacing: .02em; font-feature-settings: 'palt'; white-space: nowrap; }
+.br img { width: 1.4em; height: 1.4em; border-radius: 50%; }
+.br > span { position: relative; top: -3px; }   /* 大きくした「ひもとき」に押されて下がる分を戻し、印の中ほどに合わせる */
+/* かなの明朝は、詰める（palt）と窮屈で、ゴシックの隣では小さく見える。詰めずに少しだけ大きくする（1.2 倍は大きすぎた） */
+.br span span { font-family: M; font-size: 1.08em; letter-spacing: -.03em; margin-left: .05em; font-feature-settings: normal; }
+#h { position: absolute; left: 84px; top: 193px; font: 700 62px/1.3 M; letter-spacing: .05em; white-space: nowrap; }
+#h i { font-style: normal; margin-right: -.4em; }
+.pic { position: absolute; left: 84px; right: 0; top: 338px; bottom: 0; background: #fff; border-radius: 14px 0 0 0; box-shadow: 0 24px 60px rgba(5, 12, 30, .38); overflow: hidden; }
+/* 画面は紙の内側に余白を取って置く。右と、吹き出しの下は白へ溶かす（字が縁で切れて見えず、余白が残る） */
+.in { position: absolute; left: 48px; right: 0; top: 52px; bottom: 0; overflow: hidden; -webkit-mask-image: linear-gradient(to left, transparent 0, #000 70px), linear-gradient(to bottom, #000 268px, transparent 296px); -webkit-mask-composite: source-in; }
+.in img { position: absolute; }
+</style></head><body><div id="s"><div id="dots"></div><div id="gl">読</div>
+<div class="br"><img src="../../icons/icon.svg" alt=""><span>条例Webアーカイブ<span>ひもとき</span></span></div>
+<div id="h">条例を<i>、</i>その場で読み解く</div>
+<div class="pic"><div class="in"></div></div></div><script>
+// 画面の置き方：第４条の頭を左上に合わせ、z 倍で置く
+window.show = async (rec) => {
+  const z = 2.1, m = rec.marks.article, i = new Image();
+  i.src = 'out/' + rec.shots[0].file; await i.decode();
+  Object.assign(i.style, { width: rec.VW * z + 'px', left: -m.x * z + 'px', top: -m.y * z + 'px' });
+  document.querySelector('.in').appendChild(i);
+  await Promise.all(['G', 'M'].map((f) => document.fonts.load('700 80px ' + f, document.body.innerText)));
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return true;
+};
+</script></body></html>
