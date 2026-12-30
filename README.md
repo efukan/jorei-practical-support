@@ -166,8 +166,9 @@ jorei-layout-changes/
 ```bash
 npm install              # 開発用依存（jsdom, sharp）の導入
 npm test                 # 自動テスト一式
-npm run package          # 配信用 ZIP の生成
+npm run package          # 配信用 ZIP の生成（Chrome / Microsoft Edge 共通）
 npm run generate-icons   # icons/icon.svg からアイコン PNG を生成
+npm run generate-edge-assets  # Microsoft Edge アドオンストア用のロゴ・タイルを assets/ に生成
 ```
 
 ---

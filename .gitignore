@@ -4,13 +4,14 @@ node_modules/
 .DS_Store
 
 # assets/ と scripts/ は作業用ファイルが多いため、
-# npm scripts（generate-icons / generate-promo）が使うものだけを追跡する。
+# npm scripts（generate-icons / generate-promo / generate-edge-assets）が使うものだけを追跡する。
 assets/*
 !assets/promo_small.svg
 !assets/promo_marquee.svg
 scripts/*
 !scripts/generate_icons.js
 !scripts/generate_promo.js
+!scripts/generate_edge_assets.js
 
 # tests/ 配下は npm test で実行するテストスクリプトのみを追跡する。
 # 一時的な検証用のダンプデータやアーカイブ（tests/archive）を置いても追跡されない。
@@ -26,3 +27,4 @@ tests/*
 CLAUDE.md
 .claudeignore
 CHROMEWEBSTORE.md
+EDGE_ADDONS.md

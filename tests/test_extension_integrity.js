@@ -592,6 +592,7 @@ async function main() {
         'scripts/',
         'promo/',
         'CHROMEWEBSTORE.md',
+        'EDGE_ADDONS.md',
         '.claude/'
       ];
 
