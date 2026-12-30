@@ -1,6 +1,6 @@
 # Privacy Policy for Ordinance Web Archive Himotoki (条例Webアーカイブひもとき)
 
-*Last Updated: December 8, 2026 / 最終更新日: 2026年12月8日*
+*Last Updated: December 31, 2026 / 最終更新日: 2026年12月31日*
 
 English version follows the Japanese version. (日本語版の後に英語版が続きます)
 
@@ -19,7 +19,7 @@ English version follows the Japanese version. (日本語版の後に英語版が
 *   **`storage` (chrome.storage.sync)**
     *   **目的**: ユーザーが設定画面（オプションページ）で切り替えた各機能のON/OFF状態（例：横書き変換の有効化、括弧薄字化の有効化など）を保持および同期するため。
     *   **お気に入り**: 「☆ お気に入り」で登録した例規（例規のID・題名・自治体名・登録日時。最大300件）も、他の端末でも使えるよう `chrome.storage.sync` に保存します。ポップアップの ☆ で外せます。
-    *   **同期の仕組み**: 設定データとお気に入りは Google アカウントの同期機能（`chrome.storage.sync`）を利用して同期されるため、データは Google の安全なインフラを介してのみ処理され、開発者を含む第三者がこれにアクセスすることはありません。
+    *   **同期の仕組み**: 設定データとお気に入りは、ブラウザの同期機能（`chrome.storage.sync`）で同期されます。データは、ユーザーがサインインしているブラウザの提供会社（Microsoft Edge では Microsoft、Google Chrome では Google）のサーバーを介して他の端末へ届き、開発者がこれにアクセスすることはありません。ブラウザの同期をオフにしている場合は、端末の中にだけ保存されます。
 *   **`storage` (chrome.storage.local)**
     *   **目的**: 「条文比較表」で比べるために選んだ例規（例規のID・題名・自治体名。最大8件）を、検索結果や他のタブとの間で保持するため。この情報はユーザーの端末の中にだけ保存され、同期も外部への送信もされません。「空にする」で消せます。
 
@@ -50,7 +50,7 @@ The Extension uses the following permissions and APIs. These are used solely to 
 *   **`storage` (chrome.storage.sync)**
     *   **Purpose**: To save and synchronize the user's preferences and feature ON/OFF settings (e.g., enabling horizontal conversion, enabling parenthesis dimming) set on the options page.
     *   **Favorites**: Ordinances the user stars with "☆ お気に入り" (ordinance ID, title, municipality and the time added; up to 300) are also saved in `chrome.storage.sync` so they are available on the user's other devices. They can be removed with the star in the popup.
-    *   **Sync Mechanism**: Settings data and favorites are synchronized using Google's account sync feature (`chrome.storage.sync`). The data is processed only through Google's secure infrastructure, and no third party, including the developer, has access to it.
+    *   **Sync Mechanism**: Settings data and favorites are synchronized using the browser's sync feature (`chrome.storage.sync`). The data reaches the user's other devices through the servers of the browser vendor the user is signed in to (Microsoft for Microsoft Edge, Google for Google Chrome), and the developer has no access to it. If browser sync is turned off, the data stays on the device.
 *   **`storage` (chrome.storage.local)**
     *   **Purpose**: To keep the ordinances the user selected for the "Provision Comparison Table" (ordinance ID, title and municipality; up to 8) across search result pages and tabs. This data stays on the user's device only; it is neither synchronized nor transmitted. It can be cleared with the "空にする" (Clear) button.
 
