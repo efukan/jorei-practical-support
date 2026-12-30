@@ -116,6 +116,7 @@
 ```text
 jorei-layout-changes/
 ├── manifest.json       # 拡張機能の設定ファイル (Manifest V3)
+├── _locales/ja/        # 拡張機能の名前と短い説明 (manifest.json から参照)
 ├── popup.html          # ポップアップUI (お気に入りの一覧・絞り込み欄と、折りたたみの機能の設定)
 ├── options.html        # 詳細設定画面UI (カラーピッカー・タイポグラフィプレビュー)
 ├── compare.html        # 条文比較表の画面 (拡張機能のページとして新しいタブで開く)

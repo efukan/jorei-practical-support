@@ -49,7 +49,7 @@ export async function connect(url) {
 export function copyExtension(dest) {
   const root = new URL('../..', import.meta.url).pathname;
   rmSync(dest, { recursive: true, force: true });
-  for (const e of ['manifest.json', 'popup.html', 'options.html', 'compare.html', 'LICENSE', 'css', 'js', 'icons']) {
+  for (const e of ['manifest.json', 'popup.html', 'options.html', 'compare.html', 'LICENSE', '_locales', 'css', 'js', 'icons']) {
     if (existsSync(`${root}/${e}`)) cpSync(`${root}/${e}`, `${dest}/${e}`, { recursive: true, filter: (p) => !p.endsWith('.DS_Store') && !/icon360|icon_old/.test(p) });
   }
   return dest;

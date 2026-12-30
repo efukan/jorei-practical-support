@@ -61,11 +61,18 @@ async function main() {
 
   runTest('manifest.json の必須メタデータ検証', () => {
     assert.strictEqual(manifest.manifest_version, 3, 'Manifest V3 であること');
-    assert.strictEqual(manifest.name, '条例Webアーカイブひもとき', '名称が「条例Webアーカイブひもとき」であること');
+    // 名前・説明は _locales に置く（直書きだと、Edge のパートナー センターが掲載言語を英語とみなす）
+    assert.strictEqual(manifest.default_locale, 'ja', 'default_locale が ja であること');
+    const messages = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, '_locales', 'ja', 'messages.json'), 'utf8'));
+    assert.strictEqual(manifest.name, '__MSG_extName__', '名称が _locales を参照していること');
+    assert.strictEqual(manifest.description, '__MSG_extDesc__', '説明が _locales を参照していること');
+    assert.strictEqual(messages.extName.message, '条例Webアーカイブひもとき', '名称が「条例Webアーカイブひもとき」であること');
     assert(manifest.version, 'version が定義されていること');
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
     assert.strictEqual(manifest.version, pkg.version, `manifest.json と package.json のバージョンが一致していること (${manifest.version})`);
-    assert(manifest.description, 'description が定義されていること');
+    const description = messages.extDesc.message;
+    assert(description && description.length <= 132, `説明が132文字以内であること (${description.length}文字)`);
+    assert.strictEqual(description, pkg.description, '説明が package.json と一致していること');
     assert(Array.isArray(manifest.host_permissions), 'host_permissions が配列として定義されていること');
     assert(manifest.host_permissions.includes('https://laws.e-gov.go.jp/*'), 'e-Gov法令APIのホスト権限が含まれていること');
   });
@@ -553,6 +560,7 @@ async function main() {
 
       const requiredFiles = [
         'manifest.json',
+        '_locales/ja/messages.json',
         'popup.html',
         'options.html',
         'icons/icon16.png',
